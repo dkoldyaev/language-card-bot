@@ -6,7 +6,7 @@ import { enqueueFetchImages } from './image.queue';
 // 1. Trigger: As soon as a definition is added, enqueue background image generation
 appEvents.on(Events.DEFINITION_ADDED, async (payload: DefinitionAddedPayload) => {
   try {
-    await enqueueFetchImages([
+    await enqueueFetchImages(payload.userId, [
       {
         definitionId: payload.definitionId,
         definitionText: payload.definitionText,

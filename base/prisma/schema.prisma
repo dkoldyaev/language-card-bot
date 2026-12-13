@@ -27,6 +27,26 @@ model User {
   state        UserState?
   dictionaries Dictionary[]
   quizAttempts QuizAttempt[]
+  featureFlags UserFeatureFlag[]
+}
+
+enum UserFeature {
+  MULTIPLE_DICTIONARIES
+  CARD_IMAGES
+}
+
+/// Per-user opt-in features. A missing row means the feature is off.
+model UserFeatureFlag {
+  userId    Int
+  feature   UserFeature
+  enabled   Boolean     @default(false)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, feature])
+  @@index([feature])
 }
 
 model Account {

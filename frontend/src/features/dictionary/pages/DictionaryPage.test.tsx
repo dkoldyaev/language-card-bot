@@ -191,9 +191,25 @@ describe('DictionaryPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
+  it('offers no second dictionary to a user without the multiple-dictionaries feature', () => {
+    useStore.setState({
+      profile: { id: 1, username: 'single', features: { multipleDictionaries: false, cardImages: false } },
+      dictionaries: [
+        { id: 1, name: 'English Deck', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 1, isActive: true },
+      ],
+      activeDictionaryId: 1,
+    });
+
+    renderPage();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'English Deck' })).toBeInTheDocument();
+    expect(screen.queryByText('New Dictionary')).not.toBeInTheDocument();
+  });
+
   it('does not auto-open dialog and cancel does not navigate away when user already has dictionaries', async () => {
     const user = userEvent.setup();
     useStore.setState({
+      profile: { id: 1, username: 'multi', features: { multipleDictionaries: true, cardImages: false } },
       dictionaries: [
         { id: 1, name: 'English Deck', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 1, isActive: true },
       ],

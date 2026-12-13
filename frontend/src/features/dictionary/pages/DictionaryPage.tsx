@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import apiClient from '../../../shared/api/client';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
+import { useDictionaryCapabilities } from '../../../shared/hooks/useDictionaryCapabilities';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import {
   handleDictionaryCancelNavigation,
@@ -42,6 +43,7 @@ export default function DictionaryPage() {
   const token = useStore((state) => state.token);
   const setDictionary = useStore((state) => state.setDictionary);
   const activeDictionaryId = useActiveDictionaryId();
+  const { canCreateAnother, canSwitch } = useDictionaryCapabilities();
   const dictionaries = useStore((state) => state.dictionaries);
   const removeDictionary = useStore((state) => state.removeDictionary);
   const updateDictionaryItem = useStore((state) => state.updateDictionaryItem);
@@ -282,12 +284,12 @@ export default function DictionaryPage() {
         </Typography>
       </Box>
 
-      {dictionaries.length > 0 && (
+      {canSwitch && dictionaries.length > 0 && (
         <DictionarySwitcher
           dictionaries={dictionaries}
           activeDictionaryId={activeDictionaryId}
           onSelectDictionary={handleSelectDictionary}
-          onOpenCreateDialog={() => setCreateDialogOpen(true)}
+          onOpenCreateDialog={canCreateAnother ? () => setCreateDialogOpen(true) : undefined}
           onDeleteDictionary={handleDeleteDictionary}
         />
       )}

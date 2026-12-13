@@ -1,4 +1,4 @@
-import type { PrismaClient, UserState } from '@prisma/client';
+import { type PrismaClient, UserFeature, type UserFeatureFlag, type UserState } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,8 @@ describe('Quiz Route', () => {
     process.env.JWT_SECRET = JWT_SECRET;
     vi.mocked(publishEvent).mockResolvedValue();
     mockReset(prismaMock);
+    // No feature flag rows: every opt-in feature is off unless a test turns it on.
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([]);
     vi.restoreAllMocks();
 
     prismaMock.userState.findUnique.mockResolvedValue({
@@ -107,6 +109,38 @@ describe('Quiz Route', () => {
         translation: 'привет'
       })
     }));
+  });
+
+  describe.each([
+    [false, []],
+    [true, [{ id: 7, url: 'https://img.example/apple.jpg', source: 'wikimedia' }]],
+  ])('card images when CARD_IMAGES is %s', (cardImages, expectedImages) => {
+    it('sends images only to users with the feature', async () => {
+      const token = jwt.sign({ id: 1, username: 'test_user' }, JWT_SECRET, { expiresIn: '1h' });
+      prismaMock.userFeatureFlag.findMany.mockResolvedValue(
+        cardImages ? [{ feature: UserFeature.CARD_IMAGES, enabled: true } as UserFeatureFlag] : []
+      );
+      vi.spyOn(quizService, 'generateQuizCard').mockResolvedValue({
+        word: { id: 10, text: 'apple', dictionaryId: 5, createdAt: new Date() },
+        definition: {
+          id: 100,
+          text: 'a round fruit',
+          wordId: 10,
+          createdAt: new Date(),
+          translation: null,
+          images: [{ id: 7, url: 'https://img.example/apple.jpg', source: 'wikimedia', text: 'apple', createdAt: new Date() }],
+        },
+      } as unknown as Awaited<ReturnType<typeof quizService.generateQuizCard>>);
+      prismaMock.userState.update.mockResolvedValue({} as UserState);
+
+      const res = await request(app)
+        .post('/api/v1/quiz/start')
+        .send({ dictionaryId: 5 })
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.card.definition.images).toEqual(expectedImages);
+    });
   });
 
   describe('POST /api/v1/quiz/variants', () => {

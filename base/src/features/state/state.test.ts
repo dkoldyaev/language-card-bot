@@ -27,6 +27,8 @@ describe('State Endpoint', () => {
     vi.mocked(publishEvent).mockResolvedValue();
 
     mockReset(prismaMock);
+    // No feature flag rows: every opt-in feature is off unless a test turns it on.
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([]);
   });
 
   afterEach(async () => {

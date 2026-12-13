@@ -15,6 +15,8 @@ describe('Dictionary Fetch Endpoint', () => {
 
   beforeEach(() => {
     mockReset(prismaMock);
+    // No feature flag rows: every opt-in feature is off unless a test turns it on.
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => {

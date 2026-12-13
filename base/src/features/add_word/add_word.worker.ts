@@ -107,8 +107,9 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       toLanguageCode(baseLanguage),
     );
 
-    // 5. Enqueue image generation jobs for all definitions of this word
+    // 5. Enqueue image generation jobs for all definitions of this word (skipped without CARD_IMAGES)
     await enqueueFetchImages(
+      userId,
       createdDefinitions.map((d) => ({
         definitionId: d.id,
         definitionText: d.text,

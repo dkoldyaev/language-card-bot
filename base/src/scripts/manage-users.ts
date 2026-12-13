@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { featureCommandNames, getFeatureFromCommandName, setUserFeature } from '../features/user_features/user_features.service';
 import { prisma } from '../prisma';
 
 async function findUser(identifier: string) {
@@ -19,6 +20,7 @@ async function listUsers() {
       name: true,
       isAdmin: true,
       createdAt: true,
+      featureFlags: { where: { enabled: true }, select: { feature: true } },
     },
   });
 
@@ -34,6 +36,7 @@ async function listUsers() {
       Email: u.email,
       Name: u.name || '-',
       Role: u.isAdmin ? 'ADMIN' : 'USER',
+      Features: u.featureFlags.map((flag) => flag.feature).join(', ') || '-',
       'Created At': u.createdAt.toISOString().replace('T', ' ').substring(0, 19),
     }))
   );
@@ -120,6 +123,25 @@ async function createOrUpdateAdmin(emailInput: string, nameInput?: string) {
   return created;
 }
 
+async function setFeature(identifier: string | undefined, featureName: string | undefined, enabled: boolean) {
+  const command = enabled ? 'feature-enable' : 'feature-disable';
+  const feature = featureName ? getFeatureFromCommandName(featureName) : null;
+  if (!identifier || !feature) {
+    console.error('Error: User ID or email and a known feature are required.');
+    console.log(`Usage: npm run users:${command} <id | email> <${Object.keys(featureCommandNames).join(' | ')}>`);
+    process.exit(1);
+  }
+
+  const user = await findUser(identifier);
+  if (!user) {
+    console.error(`Error: User not found by identifier "${identifier}".`);
+    process.exit(1);
+  }
+
+  await setUserFeature(user.id, feature, enabled);
+  console.log(`\n${feature} is now ${enabled ? 'ON' : 'OFF'} for user #${user.id} (${user.email}).`);
+}
+
 async function main() {
   const [,, command, ...args] = process.argv;
   const target = args[0];
@@ -169,6 +191,12 @@ async function main() {
         await createOrUpdateAdmin(emailArg, nameArg);
         break;
       }
+      case 'feature-enable':
+        await setFeature(target, args[1], true);
+        break;
+      case 'feature-disable':
+        await setFeature(target, args[1], false);
+        break;
       default:
         console.log(`
 Available commands:
@@ -176,6 +204,8 @@ Available commands:
   create-admin <email> [name]         - Create a new admin user (or promote existing)
   make-admin <id | email>             - Grant admin privileges to an existing user
   make-regular <id | email>           - Set user as regular (revoke admin privileges)
+  feature-enable <id | email> <name>  - Turn a feature on (multiple-dictionaries, card-images)
+  feature-disable <id | email> <name> - Turn a feature off
 
 Examples:
   npm run users:list
@@ -183,6 +213,7 @@ Examples:
   npm run users:create-admin admin@example.com "Super Admin"
   npm run users:make-admin admin@example.com
   npm run users:make-regular 1
+  npm run users:feature-enable 1 card-images
 `);
         if (command) {
           process.exit(1);

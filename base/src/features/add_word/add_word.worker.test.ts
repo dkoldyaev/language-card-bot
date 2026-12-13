@@ -84,7 +84,7 @@ describe('dictionaryWorker - add_word job handling', () => {
 
     // 2. Images enqueued for all created definitions
     expect(imageQueue.enqueueFetchImages).toHaveBeenCalledTimes(1);
-    expect(imageQueue.enqueueFetchImages).toHaveBeenCalledWith([
+    expect(imageQueue.enqueueFetchImages).toHaveBeenCalledWith(5, [
       {
         definitionId: 101,
         definitionText: 'a round edible fruit produced by an apple tree',

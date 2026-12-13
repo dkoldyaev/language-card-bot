@@ -6,6 +6,7 @@ import { env } from '../../core/env';
 import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 import { prisma } from '../../prisma';
+import { getUserFeatureFlags } from '../user_features/user_features.service';
 import { getAuthUser } from './auth.service';
 import {
   type AuthResponse, 
@@ -386,6 +387,8 @@ router.get('/me', authMiddleware, async (req: Request, res: Response) => {
     return res.status(404).json({ error: 'User not found' });
   }
 
+  const features = await getUserFeatureFlags(user.id);
+
   res.json({
     user: {
       id: user.id,
@@ -396,6 +399,7 @@ router.get('/me', authMiddleware, async (req: Request, res: Response) => {
       isAnonymous: user.accounts.some((account) => account.provider === 'anonymous'),
       isAdmin: user.isAdmin,
       is_admin: user.isAdmin,
+      features,
     }
   });
 });

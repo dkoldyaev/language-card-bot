@@ -19,6 +19,7 @@ import CreateDictionaryDialog from '../../features/dictionary/components/CreateD
 import { useGuidelineStore } from '../../features/guideline';
 import useStore from '../../store/useStore';
 import apiClient from '../api/client';
+import { useDictionaryCapabilities } from '../hooks/useDictionaryCapabilities';
 import { useTranslation } from '../i18n/I18nContext';
 import { AppChip, radiusTokens, spacingTokens } from '../ui';
 
@@ -33,6 +34,7 @@ export default function DictionarySelector() {
   const activeDictionaryId = useStore((state) => state.activeDictionaryId) || dictionaries[0]?.id || null;
   const setDictionary = useStore((state) => state.setDictionary);
 
+  const { canCreateAnother } = useDictionaryCapabilities();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
@@ -165,8 +167,9 @@ export default function DictionarySelector() {
           );
         })}
 
-        <Divider sx={{ my: 1 }} />
+        {canCreateAnother && <Divider sx={{ my: 1 }} />}
 
+        {canCreateAnother && (
         <MenuItem
           data-tour="create-dictionary-menu-item"
           onClick={() => {
@@ -183,6 +186,7 @@ export default function DictionarySelector() {
             primary={<Typography variant="body2" sx={{ fontWeight: 600 }}>{t('dialogs.createDeckTitle')}</Typography>}
           />
         </MenuItem>
+        )}
       </Menu>
 
       <CreateDictionaryDialog

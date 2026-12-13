@@ -1,4 +1,4 @@
-import type { Dictionary, PrismaClient, UserState } from '@prisma/client';
+import { type Dictionary, type PrismaClient, UserFeature, type UserFeatureFlag, type UserState } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,8 @@ describe('Dictionaries API', () => {
 
   beforeEach(() => {
     mockReset(prismaMock);
+    // No feature flag rows: every opt-in feature is off unless a test turns it on.
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -139,6 +141,7 @@ describe('Dictionaries API', () => {
     });
 
     prismaMock.dictionary.findMany.mockResolvedValue([]);
+    prismaMock.dictionary.count.mockResolvedValue(0);
 
     const res = await request(app)
       .post('/api/v1/dictionaries')
@@ -153,6 +156,38 @@ describe('Dictionaries API', () => {
     expect(res.body.dictionary.name).toBe('Spanish (English)');
     expect(res.body.dictionary.targetLanguage).toBe('es');
     expect(res.body.dictionary.baseLanguage).toBe('en');
+  });
+
+  it('POST /api/v1/dictionaries refuses a second dictionary without MULTIPLE_DICTIONARIES', async () => {
+    prismaMock.dictionary.count.mockResolvedValue(1);
+
+    const res = await request(app)
+      .post('/api/v1/dictionaries')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ targetLanguage: 'es', baseLanguage: 'en' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('Multiple dictionaries feature is disabled');
+    expect(prismaMock.dictionary.create).not.toHaveBeenCalled();
+  });
+
+  it('POST /api/v1/dictionaries allows a second dictionary with MULTIPLE_DICTIONARIES', async () => {
+    prismaMock.dictionary.count.mockResolvedValue(1);
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([
+      { feature: UserFeature.MULTIPLE_DICTIONARIES, enabled: true } as UserFeatureFlag,
+    ]);
+    prismaMock.dictionary.create.mockResolvedValue({
+      id: 13, name: 'ES (EN)', targetLanguage: 'es', baseLanguage: 'en', userId, createdAt: new Date(),
+    } as Dictionary);
+    prismaMock.dictionary.findMany.mockResolvedValue([]);
+
+    const res = await request(app)
+      .post('/api/v1/dictionaries')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ targetLanguage: 'es', baseLanguage: 'en' });
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.dictionary.create).toHaveBeenCalled();
   });
 
   it('POST /api/v1/dictionaries/:id/select should select active dictionary', async () => {

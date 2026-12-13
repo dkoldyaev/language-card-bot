@@ -35,7 +35,7 @@ vi.mock('../../core/env', () => ({
   }
 }));
 
-import type { Account, PrismaClient, User } from '@prisma/client';
+import { type Account, type PrismaClient, type User, UserFeature, type UserFeatureFlag } from '@prisma/client';
 import { type mockDeep, mockReset } from 'vitest-mock-extended';
 import app from '../../app';
 import { env } from '../../core/env';
@@ -50,6 +50,8 @@ describe('Auth Endpoints', () => {
 
   beforeEach(() => {
     mockReset(prismaMock);
+    // No feature flag rows: every opt-in feature is off unless a test turns it on.
+    prismaMock.userFeatureFlag.findMany.mockResolvedValue([]);
     mockVerifyIdToken.mockReset();
   });
 
@@ -265,8 +267,23 @@ describe('Auth Endpoints', () => {
           id: userId,
           email,
           username: 'test_me',
+          features: { multipleDictionaries: false, cardImages: false },
         }
       });
+    });
+
+    it('reports the features enabled for the user on /me', async () => {
+      const token = jwt.sign({ id: 42, email: 'f@example.com', username: 'f' }, JWT_SECRET, { expiresIn: '1h' });
+      prismaMock.user.findUnique.mockResolvedValue({
+        id: 42, email: 'f@example.com', name: 'F', picture: null, createdAt: new Date(), accounts: [],
+      } as unknown as User & { accounts: Account[] });
+      prismaMock.userFeatureFlag.findMany.mockResolvedValue([
+        { feature: UserFeature.CARD_IMAGES, enabled: true } as UserFeatureFlag,
+      ]);
+
+      const res = await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${token}`);
+
+      expect(res.body.user.features).toEqual({ multipleDictionaries: false, cardImages: true });
     });
   });
 });

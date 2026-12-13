@@ -5,6 +5,7 @@ import CreateDictionaryDialog from '../../features/dictionary/components/CreateD
 import useStore from '../../store/useStore';
 import apiClient from '../api/client';
 import { useActiveDictionaryId } from '../hooks/useActiveDictionaryId';
+import { useDictionaryCapabilities } from '../hooks/useDictionaryCapabilities';
 import { useTranslation } from '../i18n/I18nContext';
 import { radiusTokens, spacingTokens } from '../ui/tokens';
 import DictionarySelector from './DictionarySelector';
@@ -20,6 +21,7 @@ export default function Layout() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { t, locale } = useTranslation();
+  const { canSwitch: canSwitchDictionaries } = useDictionaryCapabilities();
   const token = useStore((state) => state.token);
   const setDictionary = useStore((state) => state.setDictionary);
   const setAppState = useStore((state) => state.setAppState);
@@ -140,7 +142,7 @@ export default function Layout() {
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: spacingTokens.element_group_gap, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <ThemeSwitcher />
-              <DictionarySelector />
+              {canSwitchDictionaries && <DictionarySelector />}
               <LocaleSwitcher />
             </Box>
           </Box>
@@ -161,7 +163,7 @@ export default function Layout() {
             }}
           >
             <ThemeSwitcher />
-            <DictionarySelector />
+            {canSwitchDictionaries && <DictionarySelector />}
             <LocaleSwitcher />
           </Box>
         )}

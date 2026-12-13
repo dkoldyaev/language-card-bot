@@ -12,7 +12,14 @@ export interface UserProfile {
   isAdmin?: boolean;
   is_admin?: boolean;
   isAnonymous?: boolean;
+  features?: UserFeatureFlags;
   active_dictionary_id?: number | null;
+}
+
+/** Opt-in features reported by /auth/me. Missing means off. */
+export interface UserFeatureFlags {
+  multipleDictionaries: boolean;
+  cardImages: boolean;
 }
 
 export interface SettingsState {

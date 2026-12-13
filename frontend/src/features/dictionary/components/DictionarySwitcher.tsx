@@ -17,7 +17,8 @@ interface DictionarySwitcherProps {
 
   activeDictionaryId: number | null;
   onSelectDictionary: (dictId: number) => void;
-  onOpenCreateDialog: () => void;
+  /** Omitted when the user may not create another dictionary. */
+  onOpenCreateDialog?: () => void;
   onDeleteDictionary?: (dictId: number, name: string) => void;
 }
 
@@ -149,6 +150,7 @@ export default function DictionarySwitcher({
         })}
       </Box>
 
+      {onOpenCreateDialog && (
       <Button
         variant="outlined"
         size="small"
@@ -172,6 +174,7 @@ export default function DictionarySwitcher({
       >
         {t('dictionary.newDictionaryBtn')}
       </Button>
+      )}
     </Box>
   );
 }
