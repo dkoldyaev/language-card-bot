@@ -1,15 +1,14 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
-import { Alert, alpha, Box, Typography } from '@mui/material';
-import { isAxiosError } from 'axios';
+import { alpha, Box, Typography } from '@mui/material';
 import type React from 'react';
 import { useState } from 'react';
-import apiClient from '../../../shared/api/client';
+import AddWordsFeedbackAlert from '../../../shared/components/AddWordsFeedbackAlert';
+import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
+import { useAddWords } from '../../../shared/hooks/useAddWords';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { trackEvent } from '../../../shared/lib/analytics';
-import { AppButton, AppCard, AppTextField, radiusTokens, spacingTokens } from '../../../shared/ui';
+import { AppButton, AppCard, AppTextField, spacingTokens } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
-import { addGuestWordsLocally } from '../../dictionary/lib/guestDictionaryService';
 
 interface QuickAddWordCardProps {
   onWordAdded?: (word: string) => void;
@@ -18,43 +17,19 @@ interface QuickAddWordCardProps {
 export default function QuickAddWordCard({ onWordAdded }: QuickAddWordCardProps) {
   const { t } = useTranslation();
   const [wordText, setWordText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [successWord, setSuccessWord] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const token = useStore((state) => state.token);
-  const activeDictionaryId = useStore((state) => state.activeDictionaryId);
-
-  const dictionaries = useStore((state) => state.dictionaries);
-
-  const targetDictId = activeDictionaryId;
-  const targetDict = dictionaries.find((d) => d.id === targetDictId);
+  const targetDictId = useActiveDictionaryId();
+  const targetDict = useStore((state) => state.dictionaries.find((d) => d.id === targetDictId));
+  const { addWords, submitting, feedback, clearFeedback } = useAddWords(targetDictId);
 
   const handleAdd = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanWord = wordText.trim();
     if (!cleanWord || submitting || !targetDictId) return;
 
-    setSubmitting(true);
-    setError(null);
-    try {
-      if (!token) {
-        if (targetDict) {
-          await addGuestWordsLocally([cleanWord], targetDict);
-        }
-      } else {
-        await apiClient.post('/add_word', { word: cleanWord, dictionaryId: targetDictId });
-      }
-      trackEvent('Word Added');
-      setSuccessWord(cleanWord);
+    const outcome = await addWords([cleanWord]);
+    if (outcome.status === 'added') {
       setWordText('');
-      if (onWordAdded) onWordAdded(cleanWord);
-    } catch (err: unknown) {
-      console.error('Failed to quick-add word:', err);
-      const message = isAxiosError<{ error?: string }>(err) ? err.response?.data?.error : undefined;
-      setError(message || 'Failed to add word');
-    } finally {
-      setSubmitting(false);
+      if (outcome.addedCount > 0) onWordAdded?.(cleanWord);
     }
   };
 
@@ -87,25 +62,7 @@ export default function QuickAddWordCard({ onWordAdded }: QuickAddWordCardProps)
         </Box>
       </Box>
 
-      {successWord && (
-        <Alert
-          severity="success"
-          sx={{ mb: spacingTokens.element_group_gap * 1.5, py: 0, borderRadius: `${radiusTokens.sm}px` }}
-          onClose={() => setSuccessWord(null)}
-        >
-          {t('dashboard.quickAddSuccess', { word: successWord })}
-        </Alert>
-      )}
-
-      {error && (
-        <Alert
-          severity="error"
-          sx={{ mb: spacingTokens.element_group_gap * 1.5, py: 0, borderRadius: `${radiusTokens.sm}px` }}
-          onClose={() => setError(null)}
-        >
-          {error}
-        </Alert>
-      )}
+      <AddWordsFeedbackAlert feedback={feedback} onClose={clearFeedback} />
 
       <Box component="form" onSubmit={handleAdd} sx={{ display: 'flex', gap: spacingTokens.element_group_gap, alignItems: 'stretch' }}>
         <AppTextField

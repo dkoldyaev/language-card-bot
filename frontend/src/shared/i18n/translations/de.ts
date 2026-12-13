@@ -361,6 +361,22 @@ const de = {
   'app.startErrorTitle': 'Deine Sitzung konnte nicht geöffnet werden',
   'app.startErrorDesc': 'Deine Wörter sind sicher. Prüfe deine Verbindung und versuche es erneut.',
   'app.retry': 'Erneut versuchen',
+  'addWords.failed': 'Die Wörter konnten nicht hinzugefügt werden. Bitte versuche es erneut.',
+  'addWords.quotaExceeded': 'Die kostenlosen Wörter für heute sind aufgebraucht. Melde dich an, um weitere hinzuzufügen.',
+  'addWords.partlyLimited': 'Hinzugefügt: {{added}}. {{limited}} passten nicht mehr ins heutige Gratislimit — melde dich an, um sie hinzuzufügen.',
+  'addWords.allDuplicates': 'Diese Wörter sind schon in deinem Wörterbuch.',
+  'addWords.addedOne': '„{{word}}“ hinzugefügt — die Karte ist gleich fertig.',
+  'addWords.addedMany': 'Hinzugefügt: {{count}}. Die Karten sind gleich fertig.',
+  'addWords.someDuplicates': 'Schon im Wörterbuch: {{count}}.',
+  'addWords.signIn': 'Anmelden',
+  'firstWords.overline': 'Schritt 1',
+  'firstWords.title': 'Füge deine ersten Wörter hinzu',
+  'firstWords.desc': 'Gib die Wörter ein, die du lernen willst, eins pro Zeile. Definitionen und Übersetzungen erstellen wir, und du kannst sofort üben.',
+  'firstWords.learningLabel': 'Ich lerne',
+  'firstWords.nativeLabel': 'Meine Sprache',
+  'firstWords.languageError': 'Die Sprache konnte nicht geändert werden. Bitte versuche es erneut.',
+  'firstWords.submit': 'Wörter hinzufügen',
+  'firstWords.preparingCards': 'Karten werden vorbereitet…',
 };
 
 export default de;

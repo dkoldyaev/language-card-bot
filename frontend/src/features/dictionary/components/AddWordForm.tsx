@@ -2,13 +2,12 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import { alpha, Box, Typography } from '@mui/material';
 import { useState } from 'react';
-import apiClient from '../../../shared/api/client';
+import AddWordsFeedbackAlert from '../../../shared/components/AddWordsFeedbackAlert';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
+import { parseWordLines, useAddWords } from '../../../shared/hooks/useAddWords';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { trackEvent } from '../../../shared/lib/analytics';
 import { AppButton, AppCard, AppTextField, spacingTokens } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
-import { addGuestWordsLocally } from '../lib/guestDictionaryService';
 
 interface AddWordFormProps {
   dictionaryId?: number;
@@ -17,35 +16,16 @@ interface AddWordFormProps {
 export default function AddWordForm({ dictionaryId }: AddWordFormProps = {}) {
   const { t } = useTranslation();
   const [wordsText, setWordsText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const token = useStore((state) => state.token);
   const activeDictionaryId = useActiveDictionaryId();
-  const dictionaries = useStore((state) => state.dictionaries);
-
   const targetDictId = dictionaryId ?? activeDictionaryId;
-  const targetDict = dictionaries.find((d) => d.id === targetDictId);
+  const targetDict = useStore((state) => state.dictionaries.find((d) => d.id === targetDictId));
+  const { addWords, submitting, feedback, clearFeedback } = useAddWords(targetDictId);
 
   const handleSubmitWords = async () => {
-    const words = wordsText.split('\n').map((w) => w.trim()).filter(Boolean);
+    const words = parseWordLines(wordsText);
     if (words.length === 0) return;
-
-    setSubmitting(true);
-    try {
-      if (!token) {
-        if (targetDict) {
-          await addGuestWordsLocally(words, targetDict);
-        }
-      } else {
-        await apiClient.post('/add_word/batch', { words, dictionaryId: targetDictId });
-      }
-      trackEvent('Word Added');
-      setWordsText('');
-    } catch (error) {
-      console.error('Failed to add words:', error);
-    } finally {
-      setSubmitting(false);
-    }
+    const outcome = await addWords(words);
+    if (outcome.status === 'added') setWordsText('');
   };
 
   return (
@@ -79,6 +59,8 @@ export default function AddWordForm({ dictionaryId }: AddWordFormProps = {}) {
           </Typography>
         </Box>
       </Box>
+
+      <AddWordsFeedbackAlert feedback={feedback} onClose={clearFeedback} />
 
       <AppTextField
         label={t('dictionary.wordsToAddLabel')}

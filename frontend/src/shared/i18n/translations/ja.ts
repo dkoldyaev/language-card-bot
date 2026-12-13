@@ -361,6 +361,22 @@ const ja = {
   'app.startErrorTitle': 'セッションを開けませんでした',
   'app.startErrorDesc': '単語は安全です。接続を確認してもう一度お試しください。',
   'app.retry': '再試行',
+  'addWords.failed': '単語を追加できませんでした。もう一度お試しください。',
+  'addWords.quotaExceeded': '今日の無料の単語を使い切りました。続けて追加するにはログインしてください。',
+  'addWords.partlyLimited': '{{added}}件追加しました。{{limited}}件は今日の無料枠を超えました。追加するにはログインしてください。',
+  'addWords.allDuplicates': 'これらの単語はすでに辞書にあります。',
+  'addWords.addedOne': '「{{word}}」を追加しました。まもなくカードができます。',
+  'addWords.addedMany': '{{count}}件追加しました。まもなくカードができます。',
+  'addWords.someDuplicates': 'すでに辞書にあった単語：{{count}}件。',
+  'addWords.signIn': 'ログイン',
+  'firstWords.overline': 'ステップ 1',
+  'firstWords.title': '最初の単語を追加しましょう',
+  'firstWords.desc': '覚えたい単語を1行に1つずつ入力してください。定義と翻訳はこちらで用意するので、すぐに練習を始められます。',
+  'firstWords.learningLabel': '学習中の言語',
+  'firstWords.nativeLabel': '自分の言語',
+  'firstWords.languageError': '言語を変更できませんでした。もう一度お試しください。',
+  'firstWords.submit': '単語を追加',
+  'firstWords.preparingCards': 'カードを準備しています…',
 };
 
 export default ja;

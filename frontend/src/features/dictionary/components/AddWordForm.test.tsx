@@ -32,7 +32,7 @@ describe('AddWordForm', () => {
 
   it('submits words with the target dictionaryId when authenticated', async () => {
     const user = userEvent.setup();
-    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { addedCount: 2, duplicateCount: 0, limitedCount: 0 } });
 
     render(
       <MemoryRouter>
@@ -51,12 +51,16 @@ describe('AddWordForm', () => {
       words: ['hola', 'adios'],
       dictionaryId: 1,
     });
+    expect(await screen.findByTestId('add-words-feedback')).toHaveTextContent('Added: 2.');
+    expect(screen.getByLabelText(/Words to add/i)).toHaveValue('');
   });
 
-  it('submits words locally when not logged in', async () => {
-    useStore.setState({ token: null });
+  it('keeps the words and suggests signing in when the free daily limit is used up', async () => {
     const user = userEvent.setup();
-    const postSpy = vi.spyOn(apiClient, 'post');
+    vi.spyOn(apiClient, 'post').mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 429, data: { error: 'Daily word limit reached', code: 'WORD_QUOTA_EXCEEDED' } },
+    });
 
     render(
       <MemoryRouter>
@@ -64,12 +68,11 @@ describe('AddWordForm', () => {
       </MemoryRouter>
     );
 
-    const input = screen.getByLabelText(/Words to add/i);
-    await user.type(input, 'guestword');
-    
-    const submitBtn = screen.getByRole('button', { name: /Submit Words/i });
-    await user.click(submitBtn);
+    await user.type(screen.getByLabelText(/Words to add/i), 'hola');
+    await user.click(screen.getByRole('button', { name: /Submit Words/i }));
 
-    expect(postSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('add-words-feedback')).toHaveTextContent("You have used today's free words.");
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Words to add/i)).toHaveValue('hola');
   });
 });

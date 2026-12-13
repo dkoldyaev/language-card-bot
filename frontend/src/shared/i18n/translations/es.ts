@@ -361,6 +361,22 @@ const es = {
   'app.startErrorTitle': 'No pudimos abrir tu sesión',
   'app.startErrorDesc': 'Tus palabras están a salvo. Revisa tu conexión e inténtalo de nuevo.',
   'app.retry': 'Intentar de nuevo',
+  'addWords.failed': 'No se pudieron añadir las palabras. Inténtalo de nuevo.',
+  'addWords.quotaExceeded': 'Has usado las palabras gratuitas de hoy. Inicia sesión para seguir añadiendo.',
+  'addWords.partlyLimited': 'Añadidas: {{added}}. {{limited}} no caben en el límite gratuito de hoy: inicia sesión para añadirlas.',
+  'addWords.allDuplicates': 'Estas palabras ya están en tu diccionario.',
+  'addWords.addedOne': '«{{word}}» añadida: su tarjeta estará lista en un momento.',
+  'addWords.addedMany': 'Añadidas: {{count}}. Las tarjetas estarán listas en un momento.',
+  'addWords.someDuplicates': 'Ya estaban en el diccionario: {{count}}.',
+  'addWords.signIn': 'Iniciar sesión',
+  'firstWords.overline': 'Paso 1',
+  'firstWords.title': 'Añade tus primeras palabras',
+  'firstWords.desc': 'Escribe las palabras que quieres aprender, una por línea. Nosotros preparamos las definiciones y traducciones, y puedes practicar enseguida.',
+  'firstWords.learningLabel': 'Estoy aprendiendo',
+  'firstWords.nativeLabel': 'Mi idioma',
+  'firstWords.languageError': 'No se pudo cambiar el idioma. Inténtalo de nuevo.',
+  'firstWords.submit': 'Añadir palabras',
+  'firstWords.preparingCards': 'Preparando tus tarjetas…',
 };
 
 export default es;

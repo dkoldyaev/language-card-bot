@@ -28,6 +28,7 @@ import CreateDictionaryDialog from '../../dictionary/components/CreateDictionary
 import DictionaryPresets from '../../dictionary/components/DictionaryPresets';
 import { fetchDashboardStats } from '../api/dashboard.api';
 import DashboardKpiBar from '../components/DashboardKpiBar';
+import FirstWordsCard from '../components/FirstWordsCard';
 import NeedsAttentionWidget from '../components/NeedsAttentionWidget';
 import QuickAddWordCard from '../components/QuickAddWordCard';
 import WeeklyActivityChart from '../components/WeeklyActivityChart';
@@ -99,6 +100,7 @@ export default function Dashboard() {
 
   const hasQuizzes = (dashboardStats?.totalAttempts ?? 0) > 0;
   const isDeckEmpty = totalWords === 0;
+  const hasCards = totalDefinitions > 0;
 
   const openDictionary = () => {
     if (targetDictId) {
@@ -129,43 +131,7 @@ export default function Dashboard() {
       {/* STATE 1: Empty Dictionary (Onboarding) */}
       {isDeckEmpty && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
-          {/* Main Action Card + Quick Add */}
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', lg: '1.4fr 1fr' },
-              gap: spacingTokens.element_group_gap * 2.5,
-              alignItems: 'stretch',
-            }}
-          >
-            <AppCard variant="hero" padding="spacious">
-              <Typography variant="overline" sx={{ color: 'primary.main', fontWeight: 800 }}>
-                {t('dashboard.readyOverline')}
-              </Typography>
-              <Typography variant="h4" component="h2" sx={{ color: 'text.primary', mt: 0.5, mb: 1, fontWeight: 800 }}>
-                {t('dashboard.readyTitle')}
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: 'text.secondary', maxWidth: 460, mb: spacingTokens.section_header_gap * 1.5 }}
-              >
-                {t('dashboard.readyEmptyDesc')}
-              </Typography>
-
-              <AppButton
-                variant="secondary"
-                disabled={true}
-                onClick={startQuiz}
-                endIcon={<ArrowForwardRoundedIcon />}
-              >
-                {t('dashboard.startQuizBtn')}
-              </AppButton>
-            </AppCard>
-
-            <QuickAddWordCard onWordAdded={loadStats} />
-          </Box>
-
-
+          {activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={loadStats} />}
 
           {/* Starter Presets Section */}
           {activeDict && (
@@ -211,13 +177,17 @@ export default function Dashboard() {
                 {t('dashboard.readyHeroDesc', { count: totalWords })}
               </Typography>
 
+              {/* Cards need a definition first; it arrives a few seconds after a word is added. */}
               <AppButton
                 variant="secondary"
                 size="large"
                 onClick={startQuiz}
+                disabled={!hasCards}
+                loading={!hasCards}
                 endIcon={<ArrowForwardRoundedIcon />}
+                data-testid="dashboard-start-quiz"
               >
-                {t('dashboard.startQuizBtn')}
+                {hasCards ? t('dashboard.startQuizBtn') : t('firstWords.preparingCards')}
               </AppButton>
             </AppCard>
 

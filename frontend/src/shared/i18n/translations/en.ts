@@ -360,6 +360,22 @@ const en = {
   'app.startErrorTitle': 'We could not open your session',
   'app.startErrorDesc': 'Your words are safe. Check your connection and try again.',
   'app.retry': 'Try again',
+  'addWords.failed': 'Could not add the words. Please try again.',
+  'addWords.quotaExceeded': 'You have used today\'s free words. Sign in to keep adding words.',
+  'addWords.partlyLimited': 'Added: {{added}}. {{limited}} did not fit into today\'s free limit — sign in to add them.',
+  'addWords.allDuplicates': 'These words are already in your dictionary.',
+  'addWords.addedOne': '"{{word}}" added — its card will be ready in a moment.',
+  'addWords.addedMany': 'Added: {{count}}. The cards will be ready in a moment.',
+  'addWords.someDuplicates': 'Already in the dictionary: {{count}}.',
+  'addWords.signIn': 'Sign in',
+  'firstWords.overline': 'Step 1',
+  'firstWords.title': 'Add your first words',
+  'firstWords.desc': 'Type the words you want to learn, one per line. We will write the definitions and translations, and you can start practising right away.',
+  'firstWords.learningLabel': 'I am learning',
+  'firstWords.nativeLabel': 'My language',
+  'firstWords.languageError': 'Could not change the language. Please try again.',
+  'firstWords.submit': 'Add words',
+  'firstWords.preparingCards': 'Preparing your cards…',
 };
 
 export default en;

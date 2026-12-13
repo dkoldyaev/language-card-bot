@@ -48,7 +48,7 @@ describe('DashboardPage', () => {
     });
   });
 
-  it('renders State 1 (Empty dictionary) with onboarding and disabled quiz button', async () => {
+  it('renders State 1 (empty dictionary) as one step: languages and a box for the first words', async () => {
     act(() => {
       useStore.setState({
         dictionary: [],
@@ -60,21 +60,46 @@ describe('DashboardPage', () => {
 
     renderDashboard();
 
-    // Verification of elements checked by tests
-    expect(screen.getByText(/Add words to your dictionary to start practicing/i)).toBeInTheDocument();
-
-    const quizBtn = screen.getByRole('button', { name: /Start a quiz/i });
-    expect(quizBtn).toBeDisabled();
-
-    // Quick add input should be present
-    expect(screen.getByPlaceholderText(/Type a new word/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add your first words' })).toBeInTheDocument();
+    expect(screen.getByTestId('first-words-targetLanguage')).toHaveValue('en');
+    expect(screen.getByTestId('first-words-baseLanguage')).toHaveValue('ru');
+    expect(screen.getByTestId('first-words-input')).toBeInTheDocument();
+    // No quiz button to stare at while there is nothing to practise.
+    expect(screen.queryByRole('button', { name: /Start a quiz/i })).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(mockedApiClient.get).toHaveBeenCalledWith('/dashboard/stats', expect.anything());
     });
   });
 
+  it('says the cards are being prepared while added words have no definitions yet', async () => {
+    act(() => {
+      useStore.setState({
+        dictionary: [{ id: 1, text: 'serendipity', definitions: [] }],
+        dictionaries: [{ id: 1, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 1, isActive: true }],
+        activeDictionaryId: 1,
+        dashboardStats: null,
+      });
+    });
 
+    renderDashboard();
+
+    const startButton = screen.getByTestId('dashboard-start-quiz');
+    expect(startButton).toBeDisabled();
+    expect(startButton).toHaveTextContent('Preparing your cards…');
+
+    act(() => {
+      useStore.setState({
+        dictionary: [{ id: 1, text: 'serendipity', definitions: [{ id: 10, text: 'A fortunate discovery', translation: null }] }],
+      });
+    });
+
+    expect(screen.getByTestId('dashboard-start-quiz')).toBeEnabled();
+    expect(screen.getByTestId('dashboard-start-quiz')).toHaveTextContent('Start a quiz');
+    await waitFor(() => {
+      expect(mockedApiClient.get).toHaveBeenCalledWith('/dashboard/stats', expect.anything());
+    });
+  });
 
   it('renders State 2 (Words added, no quizzes) with enabled quiz button and words preview', async () => {
     const stats = {

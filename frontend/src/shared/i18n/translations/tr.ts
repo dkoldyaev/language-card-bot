@@ -361,6 +361,22 @@ const tr = {
   'app.startErrorTitle': 'Oturumunuz açılamadı',
   'app.startErrorDesc': 'Kelimeleriniz güvende. Bağlantınızı kontrol edip tekrar deneyin.',
   'app.retry': 'Tekrar dene',
+  'addWords.failed': 'Kelimeler eklenemedi. Lütfen tekrar deneyin.',
+  'addWords.quotaExceeded': 'Bugünkü ücretsiz kelimelerinizi kullandınız. Eklemeye devam etmek için giriş yapın.',
+  'addWords.partlyLimited': 'Eklendi: {{added}}. {{limited}} kelime bugünkü ücretsiz sınıra sığmadı — eklemek için giriş yapın.',
+  'addWords.allDuplicates': 'Bu kelimeler zaten sözlüğünüzde.',
+  'addWords.addedOne': '"{{word}}" eklendi — kartı birazdan hazır olacak.',
+  'addWords.addedMany': 'Eklendi: {{count}}. Kartlar birazdan hazır olacak.',
+  'addWords.someDuplicates': 'Zaten sözlükte olan: {{count}}.',
+  'addWords.signIn': 'Giriş yap',
+  'firstWords.overline': 'Adım 1',
+  'firstWords.title': 'İlk kelimelerinizi ekleyin',
+  'firstWords.desc': 'Öğrenmek istediğiniz kelimeleri her satıra bir tane yazın. Tanımları ve çevirileri biz hazırlarız, hemen pratiğe başlayabilirsiniz.',
+  'firstWords.learningLabel': 'Öğrendiğim dil',
+  'firstWords.nativeLabel': 'Benim dilim',
+  'firstWords.languageError': 'Dil değiştirilemedi. Lütfen tekrar deneyin.',
+  'firstWords.submit': 'Kelimeleri ekle',
+  'firstWords.preparingCards': 'Kartlarınız hazırlanıyor…',
 };
 
 export default tr;

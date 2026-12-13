@@ -360,6 +360,22 @@ const zh = {
   'app.startErrorTitle': '无法打开你的会话',
   'app.startErrorDesc': '你的单词是安全的。请检查网络连接后重试。',
   'app.retry': '重试',
+  'addWords.failed': '无法添加单词，请重试。',
+  'addWords.quotaExceeded': '今天的免费单词已用完。登录后可继续添加。',
+  'addWords.partlyLimited': '已添加 {{added}} 个。另有 {{limited}} 个超出今日免费额度——登录即可添加。',
+  'addWords.allDuplicates': '这些单词已在你的词典中。',
+  'addWords.addedOne': '已添加“{{word}}”，卡片马上就好。',
+  'addWords.addedMany': '已添加 {{count}} 个，卡片马上就好。',
+  'addWords.someDuplicates': '已在词典中：{{count}} 个。',
+  'addWords.signIn': '登录',
+  'firstWords.overline': '第 1 步',
+  'firstWords.title': '添加你的第一批单词',
+  'firstWords.desc': '每行输入一个想学的单词。释义和翻译由我们准备，你马上就能开始练习。',
+  'firstWords.learningLabel': '我在学',
+  'firstWords.nativeLabel': '我的语言',
+  'firstWords.languageError': '无法更改语言，请重试。',
+  'firstWords.submit': '添加单词',
+  'firstWords.preparingCards': '正在准备卡片…',
 };
 
 export default zh;

@@ -361,6 +361,22 @@ const ru = {
   'app.startErrorTitle': 'Не удалось открыть вашу сессию',
   'app.startErrorDesc': 'Ваши слова в безопасности. Проверьте подключение и попробуйте ещё раз.',
   'app.retry': 'Попробовать снова',
+  'addWords.failed': 'Не удалось добавить слова. Попробуйте ещё раз.',
+  'addWords.quotaExceeded': 'Бесплатные слова на сегодня закончились. Войдите, чтобы добавлять дальше.',
+  'addWords.partlyLimited': 'Добавлено: {{added}}. Ещё {{limited}} не вошли в бесплатный лимит на сегодня — войдите, чтобы добавить их.',
+  'addWords.allDuplicates': 'Эти слова уже есть в словаре.',
+  'addWords.addedOne': '«{{word}}» добавлено — карточка будет готова через пару секунд.',
+  'addWords.addedMany': 'Добавлено: {{count}}. Карточки будут готовы через пару секунд.',
+  'addWords.someDuplicates': 'Уже были в словаре: {{count}}.',
+  'addWords.signIn': 'Войти',
+  'firstWords.overline': 'Шаг 1',
+  'firstWords.title': 'Добавьте первые слова',
+  'firstWords.desc': 'Впишите слова, которые хотите выучить, по одному в строке. Определения и переводы мы подготовим сами — и можно сразу тренироваться.',
+  'firstWords.learningLabel': 'Я изучаю',
+  'firstWords.nativeLabel': 'Мой язык',
+  'firstWords.languageError': 'Не удалось сменить язык. Попробуйте ещё раз.',
+  'firstWords.submit': 'Добавить слова',
+  'firstWords.preparingCards': 'Готовим карточки…',
 };
 
 export default ru;

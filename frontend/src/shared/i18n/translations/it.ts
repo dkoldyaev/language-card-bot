@@ -361,6 +361,22 @@ const it = {
   'app.startErrorTitle': 'Non è stato possibile aprire la tua sessione',
   'app.startErrorDesc': 'Le tue parole sono al sicuro. Controlla la connessione e riprova.',
   'app.retry': 'Riprova',
+  'addWords.failed': 'Impossibile aggiungere le parole. Riprova.',
+  'addWords.quotaExceeded': 'Hai usato le parole gratuite di oggi. Accedi per continuare ad aggiungerne.',
+  'addWords.partlyLimited': 'Aggiunte: {{added}}. {{limited}} superano il limite gratuito di oggi: accedi per aggiungerle.',
+  'addWords.allDuplicates': 'Queste parole sono già nel tuo dizionario.',
+  'addWords.addedOne': '«{{word}}» aggiunta: la sua carta sarà pronta tra un attimo.',
+  'addWords.addedMany': 'Aggiunte: {{count}}. Le carte saranno pronte tra un attimo.',
+  'addWords.someDuplicates': 'Già nel dizionario: {{count}}.',
+  'addWords.signIn': 'Accedi',
+  'firstWords.overline': 'Passo 1',
+  'firstWords.title': 'Aggiungi le tue prime parole',
+  'firstWords.desc': 'Scrivi le parole che vuoi imparare, una per riga. Prepariamo noi definizioni e traduzioni, e puoi esercitarti subito.',
+  'firstWords.learningLabel': 'Sto imparando',
+  'firstWords.nativeLabel': 'La mia lingua',
+  'firstWords.languageError': 'Impossibile cambiare la lingua. Riprova.',
+  'firstWords.submit': 'Aggiungi parole',
+  'firstWords.preparingCards': 'Preparo le tue carte…',
 };
 
 export default it;

@@ -360,6 +360,22 @@ const uk = {
   'app.startErrorTitle': 'Не вдалося відкрити вашу сесію',
   'app.startErrorDesc': 'Ваші слова в безпеці. Перевірте з\'єднання та спробуйте ще раз.',
   'app.retry': 'Спробувати ще раз',
+  'addWords.failed': 'Не вдалося додати слова. Спробуйте ще раз.',
+  'addWords.quotaExceeded': 'Безкоштовні слова на сьогодні закінчилися. Увійдіть, щоб додавати далі.',
+  'addWords.partlyLimited': 'Додано: {{added}}. Ще {{limited}} не ввійшли в безкоштовний ліміт на сьогодні — увійдіть, щоб додати їх.',
+  'addWords.allDuplicates': 'Ці слова вже є у словнику.',
+  'addWords.addedOne': '«{{word}}» додано — картка буде готова за кілька секунд.',
+  'addWords.addedMany': 'Додано: {{count}}. Картки будуть готові за кілька секунд.',
+  'addWords.someDuplicates': 'Уже були у словнику: {{count}}.',
+  'addWords.signIn': 'Увійти',
+  'firstWords.overline': 'Крок 1',
+  'firstWords.title': 'Додайте перші слова',
+  'firstWords.desc': 'Впишіть слова, які хочете вивчити, по одному в рядку. Визначення й переклади ми підготуємо самі — і можна одразу тренуватися.',
+  'firstWords.learningLabel': 'Я вивчаю',
+  'firstWords.nativeLabel': 'Моя мова',
+  'firstWords.languageError': 'Не вдалося змінити мову. Спробуйте ще раз.',
+  'firstWords.submit': 'Додати слова',
+  'firstWords.preparingCards': 'Готуємо картки…',
 };
 
 export default uk;
