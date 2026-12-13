@@ -6,6 +6,7 @@ import { dictionaryQueue } from '../features/add_word/add_word.queue';
 
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
+import { createSseParser } from './sse';
 
 export type TestUserWithRelations = User & {
   state: UserState | null;
@@ -114,19 +115,14 @@ export async function setupMercureListener(username: string): Promise<{ reader: 
     throw new Error('SSE response body is not readable');
   }
   const decoder = new TextDecoder();
+  const parser = createSseParser((data) => messages.push(JSON.parse(data) as TMessage));
 
   const readStream = async () => {
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const chunk = decoder.decode(value);
-        const lines = chunk.split('\n');
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            messages.push(JSON.parse(line.substring(6)) as TMessage);
-          }
-        }
+        parser.push(decoder.decode(value, { stream: true }));
       }
     } catch (_e) {
       // Ignore read errors from cancellation
@@ -134,9 +130,8 @@ export async function setupMercureListener(username: string): Promise<{ reader: 
   };
   const streamPromise = readStream();
 
-  // Give some time for the connection to be established
-  await new Promise(resolve => setTimeout(resolve, 100));
-
+  // No pause needed: the hub registers the subscriber before it sends the response headers,
+  // so anything published after fetch() resolved reaches this listener.
   return { reader, messages, streamPromise };
 }
 
@@ -147,4 +142,42 @@ export async function teardownMercureListener(reader?: ReadableStreamDefaultRead
   if (streamPromise) {
     await streamPromise;
   }
+}
+
+const MERCURE_WAIT_TIMEOUT_MS = 5000;
+const MERCURE_POLL_INTERVAL_MS = 25;
+
+/**
+ * Resolves with the first message (from index `since` on) that matches, as soon as it arrives.
+ * On timeout the error lists what did arrive, which is usually enough to see what went wrong.
+ */
+export async function waitForMercureMessage(
+  messages: TMessage[],
+  predicate: (message: TMessage) => boolean,
+  since = 0
+): Promise<TMessage> {
+  const deadline = Date.now() + MERCURE_WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const found = messages.slice(since).find(predicate);
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, MERCURE_POLL_INTERVAL_MS));
+  }
+  const received = messages.slice(since).map((message) => message.type);
+  throw new Error(`No matching Mercure message within ${MERCURE_WAIT_TIMEOUT_MS} ms; received: ${JSON.stringify(received)}`);
+}
+
+/** Waits until at least `count` matching messages have arrived and returns all of them. */
+export async function waitForMercureMessages(
+  messages: TMessage[],
+  predicate: (message: TMessage) => boolean,
+  count: number
+): Promise<TMessage[]> {
+  const deadline = Date.now() + MERCURE_WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const found = messages.filter(predicate);
+    if (found.length >= count) return found;
+    await new Promise((resolve) => setTimeout(resolve, MERCURE_POLL_INTERVAL_MS));
+  }
+  const received = messages.map((message) => message.type);
+  throw new Error(`Fewer than ${count} matching Mercure messages within ${MERCURE_WAIT_TIMEOUT_MS} ms; received: ${JSON.stringify(received)}`);
 }

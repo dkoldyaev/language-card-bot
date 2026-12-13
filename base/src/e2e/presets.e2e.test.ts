@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupAdminUser, setupMercureListener, setupTestUser, type TestSetup, teardownMercureListener } from './helpers';
+import { clearDatabase, setupAdminUser, setupMercureListener, setupTestUser, type TestSetup, teardownMercureListener, waitForMercureMessages } from './helpers';
 
 describe('Presets E2E', () => {
   const regularUsername = 'e2e_regular_user';
@@ -207,16 +207,11 @@ describe('Presets E2E', () => {
     expect(wordsInDb[1].definitions[0].presets).toHaveLength(1);
     expect(wordsInDb[1].definitions[0].presets[0].id).toBe(preset.id);
 
-    // Wait a brief moment for Mercure events to arrive
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
     // Verify Mercure events received on SSE topic
+    await waitForMercureMessages(messages, (m) => m.type === 'dictionary_add_definitions_received', 3);
     const processingEvents = messages.filter((m) => m.type === 'dictionary_add_processing');
     expect(processingEvents.length).toBe(1);
     expect(processingEvents[0].words.length).toBeGreaterThanOrEqual(2);
-
-    const definitionsEvents = messages.filter((m) => m.type === 'dictionary_add_definitions_received');
-    expect(definitionsEvents.length).toBeGreaterThanOrEqual(3);
 
     const dictSyncEvents = messages.filter((m) => m.type === 'dictionaries_sync');
     expect(dictSyncEvents.length).toBeGreaterThanOrEqual(1);

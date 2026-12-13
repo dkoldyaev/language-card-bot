@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener } from './helpers';
+import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener, waitForMercureMessage } from './helpers';
 
 describe('State Sync E2E', () => {
   const testUsername = 'state_sync_user';
@@ -92,9 +92,7 @@ describe('State Sync E2E', () => {
       }
     });
 
-    await new Promise(resolve => setTimeout(resolve, 500));
-    
-    const event = messages.find(m => m.type === 'state_sync');
+    const event = await waitForMercureMessage(messages, m => m.type === 'state_sync');
     expect(event).toMatchObject({
       type: 'state_sync',
       showVariants: true,

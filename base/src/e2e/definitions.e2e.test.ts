@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener } from './helpers';
+import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener, waitForMercureMessage } from './helpers';
 
 describe('Definitions E2E', () => {
   const testUsername = 'def_user';
@@ -92,19 +92,7 @@ describe('Definitions E2E', () => {
     definition = await prisma.definition.findUnique({ where: { id: defId } });
     expect(definition?.text).toBe('A round fruit');
 
-    const waitForCondition = async (condition: () => boolean, timeout = 5000) => {
-      const start = Date.now();
-      while (!condition()) {
-        if (Date.now() - start > timeout) {
-          throw new Error('Timeout waiting for condition');
-        }
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-    };
-
-    await waitForCondition(() =>
-      messages.some(m => m.type === 'definition_translate_loaded')
-    );
+    await waitForMercureMessage(messages, m => m.type === 'definition_translate_loaded');
 
     // 3. Edit Translation
     const transEditRes = await request(app)

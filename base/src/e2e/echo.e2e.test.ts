@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener } from './helpers';
+import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener, waitForMercureMessage } from './helpers';
 
 describe('Echo E2E', () => {
   const testUsername = 'echo_user';
@@ -47,9 +47,7 @@ describe('Echo E2E', () => {
       }
     });
 
-    // Даем время на доставку сообщения Echo
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const echoEvent = messages.find(m => m.type === 'echo');
+    const echoEvent = await waitForMercureMessage(messages, m => m.type === 'echo');
     expect(echoEvent).toMatchObject({
       type: 'echo',
       data: echoPayload

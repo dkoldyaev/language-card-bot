@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener } from './helpers';
+import { clearDatabase, setupMercureListener, setupTestUser, teardownMercureListener, waitForMercureMessage } from './helpers';
 
 describe('Quiz E2E', () => {
   const testUsername = 'quiz_user';
@@ -91,9 +91,7 @@ describe('Quiz E2E', () => {
       currentDefinitionId: word.definitions[0].id
     });
 
-    // Check Mercure Event
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const event = messages.find(m => m.type === 'quiz_card');
+    const event = await waitForMercureMessage(messages, m => m.type === 'quiz_card');
     
     expect(event).toBeDefined();
     expect(event).toMatchObject({
@@ -129,8 +127,7 @@ describe('Quiz E2E', () => {
     const userState = await prisma.userState.findUnique({ where: { userId } });
     expect(userState?.showVariants).toBe(true);
 
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const event = messages.find(m => m.type === 'quiz_variants');
+    const event = await waitForMercureMessage(messages, m => m.type === 'quiz_variants');
     expect(event).toBeDefined();
     expect(event.variants.length).toBeGreaterThan(0);
   });
@@ -166,8 +163,7 @@ describe('Quiz E2E', () => {
     const userState = await prisma.userState.findUnique({ where: { userId } });
     expect(userState?.showDefinitionTranslation).toBe(true);
 
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const event = messages.find(m => m.type === 'quiz_definition_translation');
+    const event = await waitForMercureMessage(messages, m => m.type === 'quiz_definition_translation');
     expect(event).toBeDefined();
     expect(event.translation).toBe('яблоко');
   });
@@ -181,6 +177,7 @@ describe('Quiz E2E', () => {
     });
 
     const checkAnswer = async (suggestion: string, expectedResult: string) => {
+      const since = messages.length;
       const res = await request(app)
         .post('/api/v1/quiz/answer')
         .set('Authorization', `Bearer ${userToken}`)
@@ -189,10 +186,7 @@ describe('Quiz E2E', () => {
       expect(res.status).toBe(200);
       expect(res.body.evaluation.result).toBe(expectedResult);
 
-      // We might have multiple answer events in a row, let's just check the last one
-      await new Promise(resolve => setTimeout(resolve, 500));
-      const answerEvents = messages.filter(m => m.type === 'quiz_answer_evaluation');
-      const lastEvent = answerEvents[answerEvents.length - 1];
+      const lastEvent = await waitForMercureMessage(messages, m => m.type === 'quiz_answer_evaluation', since);
       expect(lastEvent.result).toBe(expectedResult);
       expect(lastEvent.suggestion).toBe(suggestion);
     };

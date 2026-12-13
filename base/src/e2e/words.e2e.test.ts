@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupMercureListener, setupTestUser, type TestSetup, teardownMercureListener } from './helpers';
+import { clearDatabase, setupMercureListener, setupTestUser, type TestSetup, teardownMercureListener, waitForMercureMessage } from './helpers';
 
 describe('Words E2E', () => {
   const testUsername = 'words_user';
@@ -78,19 +78,7 @@ describe('Words E2E', () => {
       },
     });
 
-    const waitForCondition = async (condition: () => boolean, timeout = 5000) => {
-      const start = Date.now();
-      while (!condition()) {
-        if (Date.now() - start > timeout) {
-          throw new Error('Timeout waiting for condition');
-        }
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-    };
-
-    await waitForCondition(() => 
-      messages.some(m => m.type === 'definition_translate_loaded')
-    );
+    await waitForMercureMessage(messages, m => m.type === 'definition_translate_loaded');
 
     const createdWord = await prisma.word.findUnique({
       where: {
