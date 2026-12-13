@@ -180,7 +180,6 @@ interface AppState {
   recordGuestQuizAttempt: (wordText: string, result: 'SUCCESS' | 'CLOSE_MATCH' | 'INCORRECT') => void;
   clearGuestData: () => void;
   hasCompletedGuestOnboarding: boolean;
-  setHasCompletedGuestOnboarding: (hasCompletedGuestOnboarding: boolean) => void;
   quizCard: QuizCardData | null;
   quizEvaluation: QuizEvaluationData | null;
   quizTranslation: string | null;
@@ -219,7 +218,6 @@ interface AppState {
   setQuizVariants: (variants: string[] | null) => void;
   setDefinitionImagesBatch: (items: Array<{ id: number; images: QuizCardImageItem[] }>) => void;
   hasSeenOnboarding: boolean;
-  setHasSeenOnboarding: (hasSeen: boolean) => void;
   /** Quiz answers given in this session; drives the suggestion to sign in. */
   quizAnswerCount: number;
   recordQuizAnswer: () => void;
@@ -292,10 +290,8 @@ const useStore = create<AppState>()(
   persist(
     (set) => ({
       ...initialState,
-      setHasSeenOnboarding: (hasSeenOnboarding) => set({ hasSeenOnboarding }),
       recordQuizAnswer: () => set((state) => ({ quizAnswerCount: state.quizAnswerCount + 1 })),
       dismissSignInNudge: () => set({ signInNudgeDismissed: true }),
-      setHasCompletedGuestOnboarding: (hasCompletedGuestOnboarding) => set({ hasCompletedGuestOnboarding }),
       setThemeMode: (themeMode) => set({ themeMode }),
       toggleThemeMode: () => set((state) => {
         let currentMode = state.themeMode;

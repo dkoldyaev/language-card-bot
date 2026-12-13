@@ -35,7 +35,7 @@ import {
   radiusTokens,
   spacingTokens,
 } from '../../../shared/ui';
-import useStore, { type DictionaryItem, type DictionaryWord } from '../../../store/useStore';
+import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import AddPresetToDictionaryDialog from '../components/AddPresetToDictionaryDialog';
 import PresetCard from '../components/PresetCard';
 import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../types';
@@ -47,11 +47,7 @@ export default function PresetsPage() {
   const profile = useStore((state) => state.profile);
   const isAdmin = Boolean(profile?.isAdmin || profile?.is_admin);
   const dictionaries = useStore((state) => state.dictionaries);
-  const token = useStore((state) => state.token);
   const setStorePresets = useStore((state) => state.setPresets);
-  const setDictionary = useStore((state) => state.setDictionary);
-  const currentWords = useStore((state) => state.dictionary);
-  const updateDictionaryItem = useStore((state) => state.updateDictionaryItem);
 
   const [presets, setPresets] = useState<PresetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -279,43 +275,10 @@ export default function PresetsPage() {
     setAddingToDictionaryId(dictionary.id);
 
     try {
-      if (!token) {
-        // Guest mode: add locally
-        let wordCounter =
-          currentWords.length > 0 ? Math.max(...currentWords.map((w) => w.id)) + 1 : 1;
-        let defCounter = 1;
-        const presetWords = Array.isArray(preset.body) ? preset.body : [];
-        const baseLang = dictionary.baseLanguage?.toLowerCase() || '';
-        const newWords: DictionaryWord[] = presetWords.map((item: WordDefinitionPresetItem) => ({
-          id: wordCounter++,
-          text: item.word,
-          definitions: (item.definitions || []).map((def: PresetDefinitionItem) => {
-            const text = typeof def === 'string' ? def : def?.text || '';
-            const transText =
-              typeof def === 'object' && def?.translations && baseLang
-                ? def.translations[baseLang] || null
-                : typeof def === 'object' && typeof def?.translation === 'string'
-                ? def.translation
-                : null;
-            return {
-              id: defCounter++,
-              text,
-              translation: transText ? { id: defCounter++, text: transText } : null,
-              presets: [{ id: preset.id, title: preset.title }],
-            };
-          }),
-          presets: [{ id: preset.id, title: preset.title }],
-        }));
-
-        const updatedWords = [...currentWords, ...newWords];
-        setDictionary(updatedWords);
-        updateDictionaryItem(dictionary.id, { wordCount: updatedWords.length });
-      } else {
-        await apiClient.post('/preset/apply_preset', {
-          presetId: preset.id,
-          dictionaryId: dictionary.id,
-        });
-      }
+      await apiClient.post('/preset/apply_preset', {
+        presetId: preset.id,
+        dictionaryId: dictionary.id,
+      });
 
       setSuccessMessage(
         t('presets.addedSuccessDict', {

@@ -32,14 +32,11 @@ import FirstWordsCard from '../components/FirstWordsCard';
 import NeedsAttentionWidget from '../components/NeedsAttentionWidget';
 import QuickAddWordCard from '../components/QuickAddWordCard';
 import WeeklyActivityChart from '../components/WeeklyActivityChart';
-import { computeGuestDashboardStats } from '../lib/guestStats';
 
 export default function Dashboard() {
   const { t } = useTranslation();
-  const token = useStore((state) => state.token);
   const profile = useStore((state) => state.profile);
   const dictionary = useStore((state) => state.dictionary);
-  const guestAttempts = useStore((state) => state.guestQuizAttempts);
   const dictionaries = useStore((state) => state.dictionaries);
   const activeDictionaryId = useActiveDictionaryId();
   const dashboardStats = useStore((state) => state.dashboardStats);
@@ -55,15 +52,8 @@ export default function Dashboard() {
   const targetDictId = activeDictionaryId ?? dictionaries[0]?.id;
   const activeDict = dictionaries.find((d) => d.id === targetDictId);
 
-  const loadGuestStats = useCallback(() => {
-    if (!token) {
-      const stats = computeGuestDashboardStats(dictionary, guestAttempts);
-      setDashboardStats(stats);
-    }
-  }, [dictionary, guestAttempts, token, setDashboardStats]);
-
-  const loadAuthStats = useCallback((signal?: AbortSignal) => {
-    if (!token || !targetDictId) return;
+  const loadStats = useCallback((signal?: AbortSignal) => {
+    if (!targetDictId) return;
 
     fetchDashboardStats(targetDictId, signal)
       .then((stats) => {
@@ -73,30 +63,15 @@ export default function Dashboard() {
         if (error instanceof Error && error.name === 'CanceledError') return;
         console.error('Failed to load dashboard stats:', error);
       });
-  }, [token, targetDictId, setDashboardStats]);
-
-  const loadStats = useCallback(() => {
-    if (token) {
-      loadAuthStats();
-    } else {
-      loadGuestStats();
-    }
-  }, [token, loadAuthStats, loadGuestStats]);
+  }, [targetDictId, setDashboardStats]);
 
   useEffect(() => {
-    if (!token) {
-      loadGuestStats();
-    }
-  }, [token, loadGuestStats]);
-
-  useEffect(() => {
-    if (!token) return;
     const controller = new AbortController();
-    loadAuthStats(controller.signal);
+    loadStats(controller.signal);
     return () => {
       controller.abort();
     };
-  }, [token, loadAuthStats]);
+  }, [loadStats]);
 
   const hasQuizzes = (dashboardStats?.totalAttempts ?? 0) > 0;
   const isDeckEmpty = totalWords === 0;
@@ -131,12 +106,12 @@ export default function Dashboard() {
       {/* STATE 1: Empty Dictionary (Onboarding) */}
       {isDeckEmpty && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
-          {activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={loadStats} />}
+          {activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={() => loadStats()} />}
 
           {/* Starter Presets Section */}
           {activeDict && (
             <Section title={t('dashboard.starterPacksTitle')}>
-              <DictionaryPresets dictionary={activeDict} onPresetApplied={loadStats} />
+              <DictionaryPresets dictionary={activeDict} onPresetApplied={() => loadStats()} />
             </Section>
           )}
         </Box>
@@ -192,7 +167,7 @@ export default function Dashboard() {
             </AppCard>
 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2 }}>
-              <QuickAddWordCard onWordAdded={loadStats} />
+              <QuickAddWordCard onWordAdded={() => loadStats()} />
 
               <AppCard padding="compact">
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
@@ -465,7 +440,7 @@ export default function Dashboard() {
             {/* Right Column */}
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2.5 }}>
               <WeeklyActivityChart activity={dashboardStats.weeklyActivity} />
-              <QuickAddWordCard onWordAdded={loadStats} />
+              <QuickAddWordCard onWordAdded={() => loadStats()} />
             </Box>
           </Box>
         </Box>

@@ -47,7 +47,6 @@ export default function WordList({ loading }: { loading: boolean }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
 
-  const token = useStore((state) => state.token);
   const dictionary = useStore((state) => state.dictionary);
   const setDictionary = useStore((state) => state.setDictionary);
   const removeDictionaryWord = useStore((state) => state.removeDictionaryWord);
@@ -76,9 +75,7 @@ export default function WordList({ loading }: { loading: boolean }) {
     e.stopPropagation();
     if (window.confirm(t('dictionary.deleteWordConfirm', { text }))) {
       try {
-        if (token) {
-          await apiClient.delete(`/word_delete/${wordId}`);
-        }
+        await apiClient.delete(`/word_delete/${wordId}`);
         trackEvent('Word Deleted');
         removeDictionaryWord(wordId);
         if (selectedWordIds.has(wordId)) {
@@ -116,9 +113,7 @@ export default function WordList({ loading }: { loading: boolean }) {
     if (selectedWordIds.size === 0) return;
     if (window.confirm(t('dictionary.bulkDeleteConfirm', { count: selectedWordIds.size }))) {
       try {
-        if (token) {
-          await apiClient.post('/word_delete/bulk', { wordIds: Array.from(selectedWordIds) });
-        }
+        await apiClient.post('/word_delete/bulk', { wordIds: Array.from(selectedWordIds) });
         trackEvent('Word Deleted', { count: selectedWordIds.size });
         const remaining = dictionary.filter((w) => !selectedWordIds.has(w.id));
         setDictionary(remaining);
@@ -131,9 +126,7 @@ export default function WordList({ loading }: { loading: boolean }) {
 
   const handleEditDefinition = async (wordId: number, defId: number) => {
     try {
-      if (token) {
-        await apiClient.put(`/definition_edit/${defId}`, { text: editDefText });
-      }
+      await apiClient.put(`/definition_edit/${defId}`, { text: editDefText });
       updateDictionaryDefinition(wordId, defId, editDefText);
       setEditingDefId(null);
     } catch (error) {
@@ -143,9 +136,7 @@ export default function WordList({ loading }: { loading: boolean }) {
 
   const handleEditTranslation = async (wordId: number, defId: number) => {
     try {
-      if (token) {
-        await apiClient.put(`/definition_translate_edit/${defId}`, { text: editTransText });
-      }
+      await apiClient.put(`/definition_translate_edit/${defId}`, { text: editTransText });
       updateDictionaryTranslation(wordId, defId, editTransText);
       setEditingTransId(null);
     } catch (error) {
@@ -157,11 +148,8 @@ export default function WordList({ loading }: { loading: boolean }) {
     const text = window.prompt(t('dictionary.enterNewDefinitionPrompt'));
     if (text?.trim()) {
       try {
-        let defId = Date.now();
-        if (token) {
-          const res = await apiClient.post('/definition_add', { wordId, text: text.trim() });
-          defId = res.data.definitionId;
-        }
+        const res = await apiClient.post('/definition_add', { wordId, text: text.trim() });
+        const defId = res.data.definitionId;
         addDictionaryDefinition(wordId, { id: defId, text: text.trim(), translation: null });
       } catch (error) {
         console.error('Failed to add definition:', error);
@@ -172,9 +160,7 @@ export default function WordList({ loading }: { loading: boolean }) {
   const handleDeleteDefinition = async (wordId: number, defId: number) => {
     if (window.confirm(t('dictionary.deleteDefConfirm'))) {
       try {
-        if (token) {
-          await apiClient.delete(`/definition_delete/${defId}`);
-        }
+        await apiClient.delete(`/definition_delete/${defId}`);
         removeDictionaryDefinition(wordId, defId);
       } catch (error) {
         console.error('Failed to delete definition:', error);
@@ -185,9 +171,7 @@ export default function WordList({ loading }: { loading: boolean }) {
   const handleDeleteImage = async (wordId: number, defId: number, imageId: number) => {
     if (window.confirm(t('dictionary.deleteImageConfirm', { defaultValue: 'Are you sure you want to delete this image?' }))) {
       try {
-        if (token) {
-          await apiClient.delete(`/image/${defId}/${imageId}`);
-        }
+        await apiClient.delete(`/image/${defId}/${imageId}`);
         removeDefinitionImage(wordId, defId, imageId);
       } catch (error) {
         console.error('Failed to delete image:', error);

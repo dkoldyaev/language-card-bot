@@ -81,7 +81,7 @@ describe('useAnonymousSession', () => {
     const { result } = renderHook(() => useAnonymousSession(), { wrapper });
 
     await waitFor(() => expect(result.current.state).toBe('ready'));
-    expect(post.mock.calls.filter(([url]) => url === '/auth/anonymous')).toHaveLength(1);
+    expect(post.mock.calls.filter(([url]: unknown[]) => url === '/auth/anonymous')).toHaveLength(1);
   });
 
   it('replaces a session that ends (sign-out or expiry) with a fresh anonymous one', async () => {
@@ -97,6 +97,6 @@ describe('useAnonymousSession', () => {
 
     await waitFor(() => expect(useStore.getState().token).toBe('token-2'));
     expect(result.current.state).toBe('ready');
-    expect(post.mock.calls.filter(([url]) => url === '/auth/anonymous')).toHaveLength(2);
+    expect(post.mock.calls.filter(([url]: unknown[]) => url === '/auth/anonymous')).toHaveLength(2);
   });
 });

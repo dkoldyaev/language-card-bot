@@ -16,7 +16,6 @@ import {
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
-import { useGuidelineStore } from '../../features/guideline';
 import useStore from '../../store/useStore';
 import apiClient from '../api/client';
 import { useDictionaryCapabilities } from '../hooks/useDictionaryCapabilities';
@@ -29,7 +28,6 @@ export default function DictionarySelector() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { locale } = useParams<{ locale: string }>();
-  const token = useStore((state) => state.token);
   const dictionaries = useStore((state) => state.dictionaries);
   const activeDictionaryId = useStore((state) => state.activeDictionaryId) || dictionaries[0]?.id || null;
   const setDictionary = useStore((state) => state.setDictionary);
@@ -42,17 +40,10 @@ export default function DictionarySelector() {
 
   const handleOpenMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
-    useGuidelineStore.getState().advanceStep('step1_dict_selector');
   };
 
   const handleCloseMenu = () => {
     setAnchorEl(null);
-    if (
-      useGuidelineStore.getState().isActive &&
-      useGuidelineStore.getState().currentStep === 'step2_create_dict_menu'
-    ) {
-      useGuidelineStore.setState({ currentStep: 'step1_dict_selector' });
-    }
   };
 
   const handleSelect = async (dictId: number) => {
@@ -60,12 +51,6 @@ export default function DictionarySelector() {
     if (dictId === activeDictionaryId) return;
 
     navigate(`/${locale}/dictionary/${dictId}`);
-
-    if (!token) {
-      const dictWords = useStore.getState().guestDictionaryWords[dictId] || [];
-      setDictionary(dictWords, dictId);
-      return;
-    }
 
     try {
       await apiClient.post(`/dictionaries/${dictId}/select`);
@@ -87,7 +72,6 @@ export default function DictionarySelector() {
         variant="outlined"
         size="small"
         data-testid="dictionary-selector-button"
-        data-tour="dictionary-selector"
         endIcon={<KeyboardArrowDownRoundedIcon fontSize="small" />}
         startIcon={<MenuBookRoundedIcon fontSize="small" sx={{ color: 'primary.main' }} />}
         sx={{
@@ -124,7 +108,7 @@ export default function DictionarySelector() {
         transitionDuration={0}
         slotProps={{
           paper: {
-            'data-tour': 'dictionary-menu-paper',
+            'data-testid': 'dictionary-menu-paper',
             sx: {
               minWidth: 260,
               borderRadius: `${radiusTokens.lg}px`,
@@ -171,9 +155,8 @@ export default function DictionarySelector() {
 
         {canCreateAnother && (
         <MenuItem
-          data-tour="create-dictionary-menu-item"
+          data-testid="create-dictionary-menu-item"
           onClick={() => {
-            useGuidelineStore.getState().advanceStep('step2_create_dict_menu');
             setAnchorEl(null);
             setCreateDialogOpen(true);
           }}

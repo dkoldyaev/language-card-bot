@@ -21,7 +21,6 @@ import { getInitialBaseLanguage, saveBaseLanguage } from '../../../shared/i18n/h
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../../shared/i18n/types';
 import { AppButton, AppTextField, radiusTokens, spacingTokens } from '../../../shared/ui';
 import useStore, { type DictionaryItem } from '../../../store/useStore';
-import { useGuidelineStore } from '../../guideline';
 
 type DialogPaperSlotProps = PaperProps & { 'data-testid'?: string };
 interface CreateDictionaryDialogProps {
@@ -44,7 +43,6 @@ export default function CreateDictionaryDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const token = useStore((state) => state.token);
   const dictionaries = useStore((state) => state.dictionaries);
   const addDictionary = useStore((state) => state.addDictionary);
   const setDictionary = useStore((state) => state.setDictionary);
@@ -70,40 +68,19 @@ export default function CreateDictionaryDialog({
       setSubmitting(true);
       setError(null);
 
-      let newDict: DictionaryItem;
       const isFirst = dictionaries.length === 0;
-      if (!token) {
-        const dictId = Date.now();
-        const defaultName = `${targetLanguage.toUpperCase()} (${baseLanguage.toUpperCase()})`;
-        newDict = {
-          id: dictId,
-          name: name.trim().length > 0 ? name.trim() : defaultName,
-          targetLanguage: targetLanguage,
-          baseLanguage: baseLanguage,
-          wordCount: 0,
-          isActive: isFirst,
-          createdAt: new Date().toISOString(),
-        };
-      } else {
-        const payload = {
-          name: name.trim().length > 0 ? name.trim() : undefined,
-          targetLanguage,
-          baseLanguage,
-        };
-
-        const res = await apiClient.post('/dictionaries', payload);
-        newDict = res.data.dictionary;
-      }
+      const res = await apiClient.post('/dictionaries', {
+        name: name.trim().length > 0 ? name.trim() : undefined,
+        targetLanguage,
+        baseLanguage,
+      });
+      const newDict: DictionaryItem = res.data.dictionary;
 
       addDictionary(newDict);
       setDictionary([], newDict.id, { updateActiveId: isFirst });
 
       if (onCreated) {
         onCreated(newDict);
-      }
-
-      if (useGuidelineStore.getState().isActive) {
-        useGuidelineStore.getState().advanceStep('step2_create_dict_dialog');
       }
 
       handleClose();
@@ -126,22 +103,7 @@ export default function CreateDictionaryDialog({
 
   const handleCancel = () => {
     handleClose();
-    if (
-      useGuidelineStore.getState().isActive &&
-      useGuidelineStore.getState().currentStep === 'step2_create_dict_dialog'
-    ) {
-      useGuidelineStore.setState({ currentStep: 'step1_dict_selector' });
-    }
     onCancel?.();
-  };
-
-  const handleInputFocus = () => {
-    if (
-      useGuidelineStore.getState().isActive &&
-      useGuidelineStore.getState().currentStep === 'step2_create_dict_dialog'
-    ) {
-      useGuidelineStore.getState().dismissCurrentStep();
-    }
   };
 
   return (
@@ -155,7 +117,7 @@ export default function CreateDictionaryDialog({
       maxWidth="xs"
       slotProps={{
         paper: {
-          'data-tour': 'create-dictionary-dialog-paper',
+          'data-testid': 'create-dictionary-dialog-paper',
           sx: {
             borderRadius: `${radiusTokens.lg}px`,
             p: 1,
@@ -196,8 +158,6 @@ export default function CreateDictionaryDialog({
 
         <Box
           sx={{ display: 'grid', gap: spacingTokens.form_field_gap }}
-          onFocusCapture={handleInputFocus}
-          onPointerDownCapture={handleInputFocus}
         >
           <FormControl fullWidth>
             <InputLabel id="target-language-label">{t('dialogs.targetLangLabel')}</InputLabel>
@@ -262,7 +222,7 @@ export default function CreateDictionaryDialog({
           onClick={() => handleSubmit()}
           disabled={submitting}
           loading={submitting}
-          data-tour="create-dictionary-dialog-submit"
+          data-testid="create-dictionary-dialog-submit"
           startIcon={<AddRoundedIcon />}
         >
           {submitting ? t('dialogs.creatingDeckBtn') : t('dialogs.createDeckBtn')}

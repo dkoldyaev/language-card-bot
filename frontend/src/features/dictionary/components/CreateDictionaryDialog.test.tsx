@@ -128,45 +128,6 @@ describe('CreateDictionaryDialog - native language defaults and cookie persisten
     });
   });
 
-  it('creates dictionary locally without API call in guest mode', async () => {
-    useStore.setState({ token: null, dictionaries: [] });
-    const user = userEvent.setup();
-    const onCreated = vi.fn();
-    const postSpy = vi.spyOn(apiClient, 'post');
-
-    render(
-      <TestWrapper initialLocale="en">
-        <CreateDictionaryDialog open={true} onClose={vi.fn()} onCreated={onCreated} />
-      </TestWrapper>
-    );
-
-    // Target language select
-    const targetTrigger = screen.getByLabelText(/Language to Learn \(Target\)/i);
-    await user.click(targetTrigger);
-    await user.click(screen.getByRole('option', { name: /German \(DE\)/i }));
-
-    // Enter custom name
-    const nameInput = screen.getByLabelText(/Dictionary Name \(Optional\)/i);
-    await user.type(nameInput, 'My German Deck');
-
-    // Submit
-    const createBtn = screen.getByRole('button', { name: /Create Dictionary/i });
-    await user.click(createBtn);
-
-    expect(postSpy).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(onCreated).toHaveBeenCalled();
-    });
-
-    const storeState = useStore.getState();
-    expect(storeState.dictionaries).toHaveLength(1);
-    expect(storeState.dictionaries[0].name).toBe('My German Deck');
-    expect(storeState.dictionaries[0].targetLanguage).toBe('de');
-    expect(storeState.dictionaries[0].baseLanguage).toBe('en');
-    expect(storeState.dictionaries[0].isActive).toBe(true);
-    expect(storeState.activeDictionaryId).toBe(storeState.dictionaries[0].id);
-  });
-
   it('cancels without creating a dictionary or changing existing dictionaries', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

@@ -11,7 +11,7 @@
     "test": "npm run test:ts && npm run test:unit && npm run test:e2e",
     "test:e2e": "playwright test",
     "test:e2e:watch": "playwright test --watch",
-    "test:ts": "tsc --noEmit",
+    "test:ts": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "test:unit": "vitest run --fileParallelism false",
     "test:unit:watch": "vitest"
   },
@@ -24,7 +24,6 @@
     "@plausible-analytics/tracker": "^0.4.6",
     "@react-oauth/google": "^0.13.5",
     "axios": "^1.19.0",
-    "driver.js": "^1.8.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.2",

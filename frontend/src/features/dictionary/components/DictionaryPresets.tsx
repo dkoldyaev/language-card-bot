@@ -17,8 +17,7 @@ import { isAxiosError } from 'axios';
 import { useMemo, useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
-import useStore, { type DictionaryItem, type DictionaryWord } from '../../../store/useStore';
-import { useGuidelineStore } from '../../guideline';
+import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import PresetCard from '../../presets/components/PresetCard';
 import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../../presets/types';
 
@@ -30,9 +29,6 @@ interface DictionaryPresetsProps {
 export default function DictionaryPresets({ dictionary, onPresetApplied }: DictionaryPresetsProps) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const token = useStore((state) => state.token);
-  const setDictionary = useStore((state) => state.setDictionary);
-  const updateDictionaryItem = useStore((state) => state.updateDictionaryItem);
 
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -105,59 +101,6 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
     setError(null);
     setSuccessMessage(null);
 
-    if (!token) {
-      try {
-        let wordCounter = currentWords.length > 0 ? Math.max(...currentWords.map((w) => w.id)) + 1 : 1;
-        let defCounter = 1;
-        const presetWords = Array.isArray(preset.body) ? preset.body : [];
-        const baseLang = dictionary?.baseLanguage?.toLowerCase() || '';
-        const newWords: DictionaryWord[] = presetWords.map((item: WordDefinitionPresetItem) => ({
-          id: wordCounter++,
-          text: item.word,
-          definitions: (item.definitions || []).map((def: PresetDefinitionItem) => {
-            const text = typeof def === 'string' ? def : (def?.text || '');
-            const transText =
-              typeof def === 'object' && def?.translations && baseLang
-                ? def.translations[baseLang] || null
-                : typeof def === 'object' && typeof def?.translation === 'string'
-                ? def.translation
-                : null;
-            return {
-              id: defCounter++,
-              text,
-              translation: transText ? { id: defCounter++, text: transText } : null,
-              presets: [{ id: preset.id, title: preset.title }],
-            };
-          }),
-          presets: [{ id: preset.id, title: preset.title }],
-        }));
-
-        const updatedWords = [...currentWords, ...newWords];
-        setDictionary(updatedWords);
-        updateDictionaryItem(dictionary.id, { wordCount: updatedWords.length });
-
-        setSuccessMessage(
-          t('presets.addedSuccess', {
-            title: preset.title,
-            name: dictionary.name,
-            words: newWords.length,
-            defs: newWords.reduce((acc, w) => acc + w.definitions.length, 0),
-          })
-        );
-
-        if (onPresetApplied) {
-          onPresetApplied(preset);
-        }
-        useGuidelineStore.getState().advanceStep('step3_select_preset');
-      } catch (err: unknown) {
-        console.error('Failed to apply preset locally:', err);
-        setError(t('presets.failedApply'));
-      } finally {
-        setApplyingId(null);
-      }
-      return;
-    }
-
     try {
       const res = await apiClient.post('/preset/apply_preset', {
         presetId: preset.id,
@@ -178,7 +121,6 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
       if (onPresetApplied) {
         onPresetApplied(preset);
       }
-      useGuidelineStore.getState().advanceStep('step3_select_preset');
     } catch (err: unknown) {
       console.error('Failed to apply preset:', err);
       const message = isAxiosError<{ error?: string }>(err) ? err.response?.data?.error : undefined;

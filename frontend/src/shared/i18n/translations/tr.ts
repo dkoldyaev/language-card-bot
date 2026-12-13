@@ -310,27 +310,6 @@ const tr = {
   'guest.noPresetsFound': 'Seçilen dil için ön ayar bulunamadı',
 
   // Guideline Tour
-  'guideline.step0.title': 'Arayüz Dili',
-  'guideline.step0.desc': 'Tercih ettiğiniz arayüz dilini seçin. Tüm menüler ve ipuçları bu dilde görüntülenecektir.',
-  'guideline.step1.title': 'Sözlük Seçici',
-  'guideline.step1.desc': 'CardBot ile birden fazla dil öğrenebilirsiniz. Sözlüklerinizi görmek veya yenisini oluşturmak için buraya tıklayın.',
-  'guideline.step2.title': 'Yeni Sözlük Oluştur',
-  'guideline.step2.desc': 'Öğrenmek istediğiniz dil çifti için yeni bir sözlük eklemek üzere buraya tıklayın.',
-  'guideline.step2_dialog.title': 'Sözlük Ayarları',
-  'guideline.step2_dialog.desc': 'Öğrenmek istediğiniz dili ve çevirilerin gösterileceği dili seçin, ardından Oluştur butonuna tıklayın.',
-  'guideline.step3.title': 'Hazır Kelime Paketleri',
-  'guideline.step3.desc': 'Sıfırdan tek tek kelime eklemekle vakit kaybetmeyin! Tek tıkla tanımlı hazır kelime paketlerini ekleyin.',
-  'guideline.step4_nav.title': 'Quiz Bölümüne Git',
-  'guideline.step4_nav.desc': 'Sözlüğünüz kelimelerle dolduruldu! Şimdi aktif hatırlama ile pratik yapmak için Quiz bölümüne geçin.',
-  'guideline.step4_start.title': 'Quiz’i Başlat',
-  'guideline.step4_start.desc': 'İnteraktif kelime kartı alıştırmasını başlatmak için Quiz’i Başlat’a tıklayın.',
-  'guideline.finish.title': 'Rehber Tamamlandı!',
-  'guideline.finish.desc': 'Her şey hazır! Sözlük yönetimini, hazır paket eklemeyi ve Quiz ile pratik yapmayı öğrendiniz. İyi çalışmalar!',
-  'guideline.buttons.next': 'İleri',
-  'guideline.buttons.skip': 'Rehberi Atla',
-  'guideline.buttons.finish': 'Anladım!',
-
-  // Fallback keys added automatically
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
   'dashboard.streakStart': 'Start your streak!',

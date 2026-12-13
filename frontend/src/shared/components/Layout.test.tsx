@@ -50,63 +50,6 @@ describe('Layout', () => {
     expect(screen.queryByText('Settings')).not.toBeInTheDocument();
   });
 
-  it('does not redirect to /onboarding when unauthenticated with empty localStorage', async () => {
-    localStorage.clear();
-    act(() => {
-      useStore.setState({
-        token: null,
-        dictionaries: [],
-        dictionary: [],
-        hasSeenOnboarding: false,
-      });
-    });
-    await act(async () => {
-      render(
-        <MemoryRouter initialEntries={['/en']}>
-          <Routes>
-            <Route path="/:locale/*" element={<Layout />} />
-            <Route path="/:locale/onboarding" element={<div>Onboarding Page Content</div>} />
-          </Routes>
-        </MemoryRouter>
-      );
-    });
-    expect(screen.queryByText('Onboarding Page Content')).not.toBeInTheDocument();
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
-  });
-
-  it('does not redirect to /onboarding when localStorage already has data', async () => {
-    localStorage.setItem(
-      'english-card-bot-storage',
-      JSON.stringify({
-        state: {
-          token: null,
-          hasSeenOnboarding: true,
-          dictionaries: [],
-        },
-      })
-    );
-    act(() => {
-      useStore.setState({
-        token: null,
-        dictionaries: [],
-        dictionary: [],
-        hasSeenOnboarding: true,
-      });
-    });
-    await act(async () => {
-      render(
-        <MemoryRouter initialEntries={['/en']}>
-          <Routes>
-            <Route path="/:locale/*" element={<Layout />} />
-            <Route path="/:locale/onboarding" element={<div>Onboarding Page Content</div>} />
-          </Routes>
-        </MemoryRouter>
-      );
-    });
-    expect(screen.queryByText('Onboarding Page Content')).not.toBeInTheDocument();
-    expect(screen.getByText('Dictionary')).toBeInTheDocument();
-  });
-
   it('disables Quiz navigation when dictionary is empty', async () => {
     act(() => { useStore.setState({ dictionary: [] }); });
     await renderLayout();

@@ -310,27 +310,6 @@ const de = {
   'guest.noPresetsFound': 'Keine Presets für die ausgewählte Sprache gefunden',
 
   // Guideline Tour
-  'guideline.step0.title': 'Oberflächensprache',
-  'guideline.step0.desc': 'Wähle deine bevorzugte Sprache für die Benutzeroberfläche. Alle Menüs und Hinweise werden sofort angepasst.',
-  'guideline.step1.title': 'Wörterbuch-Auswahl',
-  'guideline.step1.desc': 'In CardBot kannst du mehrere Sprachen lernen. Klicke hier, um deine Decks zu sehen oder ein neues zu erstellen.',
-  'guideline.step2.title': 'Neues Wörterbuch erstellen',
-  'guideline.step2.desc': 'Klicke hier, um ein neues Wörterbuch für ein gewünschtes Sprachpaar anzulegen.',
-  'guideline.step2_dialog.title': 'Deck einrichten',
-  'guideline.step2_dialog.desc': 'Wähle die Lernsprache und die Sprache für Übersetzungen aus und klicke auf Erstellen.',
-  'guideline.step3.title': 'Vorgefertigte Wortpakete',
-  'guideline.step3.desc': 'Spare Zeit: Füge mit einem Klick kuratierte Wortpakete mit verlässlichen Definitionen hinzu.',
-  'guideline.step4_nav.title': 'Zum Quiz gehen',
-  'guideline.step4_nav.desc': 'Dein Wörterbuch ist gefüllt! Gehe jetzt zum Quiz-Bereich, um Vokabeln aktiv zu wiederholen.',
-  'guideline.step4_start.title': 'Quiz starten',
-  'guideline.step4_start.desc': 'Klicke auf Quiz starten, um deine interaktive Lernrunde zu beginnen.',
-  'guideline.finish.title': 'Tour abgeschlossen!',
-  'guideline.finish.desc': 'Alles bereit! Du weißt nun, wie du Wörterbücher anlegst, Wortpakete hinzufügst und im Quiz übst. Viel Erfolg beim Lernen!',
-  'guideline.buttons.next': 'Weiter',
-  'guideline.buttons.skip': 'Tour überspringen',
-  'guideline.buttons.finish': 'Verstanden!',
-
-  // Fallback keys added automatically
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
   'dashboard.streakStart': 'Start your streak!',

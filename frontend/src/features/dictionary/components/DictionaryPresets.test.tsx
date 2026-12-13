@@ -39,8 +39,6 @@ describe('DictionaryPresets', () => {
     useStore.setState({ token: 'mock-token', dictionary: [], presets: mockPresets });
   });
 
-
-
   it('displays empty message when no presets are found for the language', async () => {
     useStore.setState({ presets: [] });
     vi.spyOn(apiClient, 'get').mockResolvedValue({
@@ -140,29 +138,4 @@ describe('DictionaryPresets', () => {
     });
   });
 
-  it('applies a preset locally in guest mode without API call', async () => {
-    useStore.setState({ token: null, dictionary: [], dictionaries: [mockDictionary], presets: mockPresets });
-    const user = userEvent.setup();
-    vi.spyOn(apiClient, 'get').mockResolvedValue({
-      data: { presets: mockPresets },
-    });
-    const postSpy = vi.spyOn(apiClient, 'post');
-    const onApplied = vi.fn();
-
-    render(<DictionaryPresets dictionary={mockDictionary} onPresetApplied={onApplied} />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Spanish Essentials')).toBeInTheDocument();
-    });
-
-    const applyBtn = screen.getByTestId('apply-preset-btn-10');
-    await user.click(applyBtn);
-
-    expect(postSpy).not.toHaveBeenCalled();
-    expect(useStore.getState().dictionary).toHaveLength(5);
-    expect(onApplied).toHaveBeenCalledWith(mockPresets[0]);
-    await waitFor(() => {
-      expect(screen.getByText(/Added "Spanish Essentials" to Spanish 101!/i)).toBeInTheDocument();
-    });
-  });
 });

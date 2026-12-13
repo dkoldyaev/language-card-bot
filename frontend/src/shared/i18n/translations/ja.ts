@@ -310,27 +310,6 @@ const ja = {
   'guest.noPresetsFound': '選択した言語のプリセットが見つかりません',
 
   // Guideline Tour
-  'guideline.step0.title': 'インターフェース言語',
-  'guideline.step0.desc': 'お好みの表示言語を選択してください。すべてのメニューやヒントがこの言語で表示されます。',
-  'guideline.step1.title': '単語帳セレクター',
-  'guideline.step1.desc': 'CardBotでは複数の言語を学習できます。ここをクリックして単語帳一覧を開くか、新規作成します。',
-  'guideline.step2.title': '新しい単語帳を作成',
-  'guideline.step2.desc': 'ここをクリックして、学習したい言語ペアの新しい単語帳を追加します。',
-  'guideline.step2_dialog.title': '単語帳の設定',
-  'guideline.step2_dialog.desc': '学習したい言語と翻訳を表示する言語を選択し、「作成」をクリックします。',
-  'guideline.step3.title': 'おすすめ単語プリセット',
-  'guideline.step3.desc': 'ゼロから単語を入力する必要はありません！ワンクリックで定義付きの厳選単語パックを追加できます。',
-  'guideline.step4_nav.title': 'クイズへ移動',
-  'guideline.step4_nav.desc': '単語帳の準備が完了しました！クイズセクションに移動して、アクティブリコールで復習しましょう。',
-  'guideline.step4_start.title': 'クイズを開始',
-  'guideline.step4_start.desc': '「クイズを開始」をクリックして、フラッシュカード形式の学習を始めましょう。',
-  'guideline.finish.title': 'ガイド完了！',
-  'guideline.finish.desc': '単語帳の管理、プリセットの追加、クイズでの学習方法をマスターしました。楽しく学習を進めましょう！',
-  'guideline.buttons.next': '次へ',
-  'guideline.buttons.skip': 'スキップ',
-  'guideline.buttons.finish': '了解！',
-
-  // Fallback keys added automatically
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
   'dashboard.streakStart': 'Start your streak!',

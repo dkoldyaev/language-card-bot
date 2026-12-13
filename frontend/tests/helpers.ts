@@ -15,7 +15,7 @@ async function fillCreateDictionaryDialog(page: Page, dictionary: FirstDictionar
   await createDialog.getByLabel('Explanations / Native Language').click();
   await page.locator(`li[data-value="${dictionary.baseLanguage}"]`).click();
   await createDialog.getByLabel('Dictionary Name (optional)').fill(dictionary.name);
-  await createDialog.locator('[data-tour="create-dictionary-dialog-submit"]').click();
+  await createDialog.locator('[data-testid="create-dictionary-dialog-submit"]').click();
   await expect(createDialog).toBeHidden();
 }
 
@@ -42,7 +42,6 @@ export async function login(page: Page, username: string) {
   // Wait for the dashboard stats API call to complete so dictionaries are populated in the store
   await page.waitForResponse(response => response.url().includes('/stats') && response.status() === 200, { timeout: 10000 }).catch(() => {});
 
-  await page.evaluate(() => localStorage.setItem('cardbot_guideline_completed', 'true'));
 }
 
 export async function createDictionary(page: Page, dictionary: FirstDictionary) {

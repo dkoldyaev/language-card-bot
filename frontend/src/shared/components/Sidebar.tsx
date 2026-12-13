@@ -20,7 +20,6 @@ import {
 import { useState } from 'react';
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
-import { useGuidelineStore } from '../../features/guideline';
 import useStore from '../../store/useStore';
 import { useActiveDictionaryId } from '../hooks/useActiveDictionaryId';
 import { useTranslation } from '../i18n/I18nContext';
@@ -133,14 +132,11 @@ export default function Sidebar() {
               to={item.isAction || isDisabled ? undefined : item.path}
               disabled={isDisabled}
               aria-label={item.label}
-              data-tour={isQuizItem ? 'nav-quiz' : undefined}
+              data-testid={isQuizItem ? 'nav-quiz' : undefined}
               onClick={(e: React.MouseEvent) => {
                 if (item.isAction) {
                   handleActionClick(e);
                   return;
-                }
-                if (isQuizItem) {
-                  useGuidelineStore.getState().advanceStep('step4_nav_quiz');
                 }
               }}
               sx={{
@@ -293,9 +289,6 @@ export default function Sidebar() {
                 if (item.isAction) {
                   handleActionClick(e);
                   return;
-                }
-                if (isQuizItem) {
-                  useGuidelineStore.getState().advanceStep('step4_nav_quiz');
                 }
               }}
               sx={{

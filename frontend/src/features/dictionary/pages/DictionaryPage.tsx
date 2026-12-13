@@ -40,8 +40,6 @@ export default function DictionaryPage() {
   const actionButtonsRef = useRef<HTMLDivElement>(null);
 
   const { locale } = useParams<{ locale: string }>();
-  const token = useStore((state) => state.token);
-  const setDictionary = useStore((state) => state.setDictionary);
   const activeDictionaryId = useActiveDictionaryId();
   const { canCreateAnother, canSwitch } = useDictionaryCapabilities();
   const dictionaries = useStore((state) => state.dictionaries);
@@ -83,10 +81,6 @@ export default function DictionaryPage() {
 
   const handleSelectDictionary = async (dictId: number) => {
     navigate(`/${locale}/dictionary/${dictId}`);
-    if (!token) {
-      const dictWords = useStore.getState().guestDictionaryWords[dictId] || [];
-      setDictionary(dictWords, dictId, { updateActiveId: false });
-    }
   };
 
   const startEditTitle = () => {
@@ -117,9 +111,7 @@ export default function DictionaryPage() {
 
     try {
       setIsSavingTitle(true);
-      if (token) {
-        await apiClient.patch(`/dictionaries/${currentDict.id}`, { name: newName });
-      }
+      await apiClient.patch(`/dictionaries/${currentDict.id}`, { name: newName });
       updateDictionaryItem(currentDict.id, { name: newName });
       setIsEditingTitle(false);
     } catch (error) {
@@ -163,21 +155,10 @@ export default function DictionaryPage() {
     }
 
     try {
-      if (token) {
-        setPendingDeletedDictionaryId(dictId);
-        await apiClient.delete(`/dictionaries/${dictId}`);
-        // Do not wait for the Mercure sync: the navigation effect reacts to the local removal.
-        removeDictionary(dictId);
-        return;
-      }
-
+      setPendingDeletedDictionaryId(dictId);
+      await apiClient.delete(`/dictionaries/${dictId}`);
+      // Do not wait for the Mercure sync: the navigation effect reacts to the local removal.
       removeDictionary(dictId);
-      const remainingDictionaries = dictionaries.filter((dictionary) => dictionary.id !== dictId);
-      if (remainingDictionaries.length === 0) {
-        navigate(`/${locale}`, { replace: true });
-      } else if (activeDictionaryId === dictId) {
-        await handleSelectDictionary(remainingDictionaries[0].id);
-      }
     } catch (err) {
       console.error('Failed to delete dictionary:', err);
     }

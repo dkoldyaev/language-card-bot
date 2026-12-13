@@ -12,7 +12,6 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useGuidelineStore } from '../../features/guideline';
 import { useTranslation } from '../i18n';
 import type { LocaleInfo, SupportedLocale } from '../i18n/types';
 import { radiusTokens } from '../ui';
@@ -51,7 +50,6 @@ export default function LocaleSwitcher({
       setLocale(code);
     }
     handleClose();
-    useGuidelineStore.getState().advanceStep('step0_locale');
   };
 
   return (
@@ -62,7 +60,6 @@ export default function LocaleSwitcher({
         size={size}
         aria-label={`Change language (${currentLocaleInfo.code.toUpperCase()})`}
         data-testid="locale-switcher-button"
-        data-tour="locale-switcher"
         endIcon={<KeyboardArrowDownRoundedIcon fontSize="small" />}
         sx={{
           textTransform: 'none',
@@ -98,7 +95,7 @@ export default function LocaleSwitcher({
         transitionDuration={0}
         slotProps={{
           paper: {
-            'data-tour': 'locale-menu-paper',
+            'data-testid': 'locale-menu-paper',
             sx: {
               minWidth: 180,
               borderRadius: `${radiusTokens.md}px`,

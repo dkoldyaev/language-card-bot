@@ -1,5 +1,5 @@
 import { Alert, alpha, Box, Button, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, Link as RouterLink, useParams } from 'react-router-dom';
 import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
 import useStore from '../../store/useStore';
@@ -13,10 +13,6 @@ import DictionarySelector from './DictionarySelector';
 import LocaleSwitcher from './LocaleSwitcher';
 import Sidebar from './Sidebar';
 import ThemeSwitcher from './ThemeSwitcher';
-
-const GuidelineController = lazy(
-  () => import('../../features/guideline/components/GuidelineController')
-);
 
 export default function Layout() {
   const theme = useTheme();
@@ -127,9 +123,6 @@ export default function Layout() {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
-      <Suspense fallback={null}>
-        <GuidelineController />
-      </Suspense>
       <Sidebar />
       <Box
         component="main"

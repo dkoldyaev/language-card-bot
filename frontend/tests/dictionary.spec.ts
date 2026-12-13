@@ -241,7 +241,7 @@ test.describe('Dictionary Operations', () => {
     await createDialog.getByLabel('Explanations / Native Language').click();
     await page.locator('li[data-value="en"]').click();
     await createDialog.getByLabel('Dictionary Name (optional)').fill('Spanish deck');
-    await createDialog.locator('[data-tour="create-dictionary-dialog-submit"]').click();
+    await createDialog.locator('[data-testid="create-dictionary-dialog-submit"]').click();
 
     await expect(page.getByRole('heading', { name: 'Spanish deck', exact: true })).toBeVisible();
     await page.reload();

@@ -120,7 +120,6 @@ export default function PresetCard({
       disabled={isAdding || isAlreadyInDictionary}
       onClick={() => onAddToCurrentDictionary(preset)}
       data-testid={`apply-preset-btn-${preset.id}`}
-      data-tour="preset-apply-btn"
       sx={{ minWidth: 130 }}
     >
       {isAlreadyInDictionary
