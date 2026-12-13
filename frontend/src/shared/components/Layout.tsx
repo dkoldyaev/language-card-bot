@@ -30,14 +30,15 @@ export default function Layout() {
   const setIsDictionaryLoading = useStore((state) => state.setIsDictionaryLoading);
   const dictionaries = useStore((state) => state.dictionaries);
   const activeDictionary = dictionaries.find((dictionary) => dictionary.id === activeDictionaryId);
-  const [hasLoadedDictionaries, setHasLoadedDictionaries] = useState(false);
+  const hasLoadedDictionaries = useStore((state) => state.dictionariesLoaded);
+  const setHasLoadedDictionaries = useStore((state) => state.setDictionariesLoaded);
   const [createDictionaryOpen, setCreateDictionaryOpen] = useState(false);
   // Read at request time: the effect below must not re-run (and re-fetch) when the locale changes.
   // The route's locale is current on the first render; the i18n context catches up in an effect.
   const { locale: routeLocale } = useParams<{ locale: string }>();
   const localeRef = useRef(locale);
   localeRef.current = isSupportedLocale(routeLocale) ? routeLocale : locale;
-  const firstDictionaryRequestedFor = useRef<string | null>(null);
+  const creatingDictionary = useRef(false);
 
   // Centralized dictionary fetcher: whenever the active dictionary changes (via `/dictionaries`, `/state/sync`, or Mercure), fetch its words.
   useEffect(() => {
@@ -82,7 +83,7 @@ export default function Layout() {
       })
       .catch((error) => console.error('Failed to refresh user profile:', error));
     apiClient.get('/dictionaries')
-      .then(async (res) => {
+      .then((res) => {
         if (!res.data.dictionaries) return;
         setDictionaries(res.data.dictionaries);
         if (res.data.dictionaries.length > 0) {
@@ -93,18 +94,6 @@ export default function Layout() {
 
         setDictionary([]);
         setIsDictionaryLoading(false);
-        // A new learner gets a ready dictionary instead of a setup form, so the first
-        // screen can go straight to adding words. Languages can be changed there.
-        const pair = defaultLanguagePair(localeRef.current);
-        if (pair && firstDictionaryRequestedFor.current !== token) {
-          // StrictMode runs effects twice; a second request would be refused as a second dictionary.
-          firstDictionaryRequestedFor.current = token;
-          const created = await apiClient.post('/dictionaries', pair);
-          setDictionaries([created.data.dictionary]);
-          setActiveDictionaryId(created.data.dictionary.id);
-        } else if (!pair) {
-          setCreateDictionaryOpen(true);
-        }
         setHasLoadedDictionaries(true);
       })
       .catch((error) => {
@@ -119,7 +108,37 @@ export default function Layout() {
         }
       })
       .catch((error) => console.error('Failed to sync state:', error));
-  }, [token, setDictionary, setAppState, setDictionaries, setActiveDictionaryId, setProfile, setIsDictionaryLoading]);
+  }, [token, setDictionary, setAppState, setDictionaries, setProfile, setIsDictionaryLoading, setHasLoadedDictionaries]);
+
+  // A learner always has a dictionary: a new one gets a ready dictionary instead of a setup form,
+  // and so does one who deleted the last. The languages can be changed on the dashboard.
+  const hasNoDictionary = hasLoadedDictionaries && dictionaries.length === 0;
+  useEffect(() => {
+    if (!token || !hasNoDictionary || creatingDictionary.current) return;
+    const pair = defaultLanguagePair(localeRef.current);
+    if (!pair) {
+      setCreateDictionaryOpen(true);
+      return;
+    }
+    // Also keeps StrictMode's second effect run from asking for a second dictionary.
+    creatingDictionary.current = true;
+    apiClient
+      .post('/dictionaries', pair)
+      .then((created) => {
+        setDictionaries([created.data.dictionary]);
+        setActiveDictionaryId(created.data.dictionary.id);
+      })
+      .catch(async (error) => {
+        // Usually a dictionary appeared meanwhile (another tab, a late sync): show what the server has.
+        console.error('Failed to create the first dictionary:', error);
+        const current = await apiClient.get('/dictionaries');
+        if (current.data.dictionaries) setDictionaries(current.data.dictionaries);
+      })
+      .catch((error) => console.error('Failed to load dictionaries:', error))
+      .finally(() => {
+        creatingDictionary.current = false;
+      });
+  }, [token, hasNoDictionary, setDictionaries, setActiveDictionaryId]);
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh' }}>

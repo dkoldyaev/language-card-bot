@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
+import { useCanonicalDictionaryUrl } from '../../../shared/hooks/useCanonicalDictionaryUrl';
 import { trackEvent } from '../../../shared/lib/analytics';
 import { LoadingState, PageContainer } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
@@ -11,6 +12,7 @@ export default function QuizPage() {
   const quizCard = useStore((state) => state.quizCard);
   const dictionary = useStore((state) => state.dictionary);
   const activeDictionaryId = useActiveDictionaryId();
+  useCanonicalDictionaryUrl('quiz');
   const isDictionaryLoading = useStore((state) => state.isDictionaryLoading);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);

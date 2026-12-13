@@ -176,6 +176,7 @@ export default function QuizPlayground() {
         </Typography>
         <Typography
           variant="h3"
+          data-testid="quiz-definition"
           sx={{
             mt: 1,
             fontSize: { xs: '1.55rem', sm: '2rem' },
@@ -360,6 +361,8 @@ export default function QuizPlayground() {
       {quizEvaluation && result && (
         <Box
           className="animate-scale-in"
+          data-testid="quiz-result"
+          data-result={quizEvaluation.result}
           sx={{
             display: 'flex',
             alignItems: { xs: 'flex-start', sm: 'center' },
@@ -442,6 +445,7 @@ export default function QuizPlayground() {
               {quizVariants.map((variant) => (
                 <AppButton
                   key={variant}
+                  data-testid="quiz-variant"
                   variant="secondary"
                   size="small"
                   onClick={() => {

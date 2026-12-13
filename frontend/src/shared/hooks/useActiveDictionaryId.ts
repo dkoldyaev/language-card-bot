@@ -7,11 +7,14 @@ export function useActiveDictionaryId(): number | null {
   const storeActiveId = useStore((state) => state.activeDictionaryId);
   const profile = useStore((state) => state.profile);
   const dictionaries = useStore((state) => state.dictionaries);
+  const dictionariesLoaded = useStore((state) => state.dictionariesLoaded);
   
   const match = dictMatch || quizMatch;
   if (match?.params.dictId && match.params.dictId !== 'new') {
     const id = parseInt(match.params.dictId, 10);
-    if (!Number.isNaN(id)) return id;
+    // Until the list is fetched the cache may simply not know a new dictionary yet; after that, an
+    // id from the address that is not the user's falls back to the active dictionary.
+    if (!Number.isNaN(id) && (!dictionariesLoaded || dictionaries.some((d) => d.id === id))) return id;
   }
   
   // Once the list is known, never return an id the user does not own (e.g. left over from an earlier session).

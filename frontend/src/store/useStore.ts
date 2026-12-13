@@ -219,6 +219,9 @@ interface AppState {
   setDefinitionImagesBatch: (items: Array<{ id: number; images: QuizCardImageItem[] }>) => void;
   hasSeenOnboarding: boolean;
   /** Quiz answers given in this session; drives the suggestion to sign in. */
+  /** The dictionary list has been fetched from the server in this page load (the cached one may be stale). */
+  dictionariesLoaded: boolean;
+  setDictionariesLoaded: (loaded: boolean) => void;
   quizAnswerCount: number;
   recordQuizAnswer: () => void;
   signInNudgeDismissed: boolean;
@@ -252,6 +255,7 @@ const initialState = {
   hasCompletedGuestOnboarding: false,
   quizAnswerCount: 0,
   signInNudgeDismissed: false,
+  dictionariesLoaded: false,
 };
 
 export const normalizeWordDefinitions = (word: UnnormalizedWord | DictionaryWord, baseLang?: string): DictionaryWord => {
@@ -290,6 +294,7 @@ const useStore = create<AppState>()(
   persist(
     (set) => ({
       ...initialState,
+      setDictionariesLoaded: (dictionariesLoaded) => set({ dictionariesLoaded }),
       recordQuizAnswer: () => set((state) => ({ quizAnswerCount: state.quizAnswerCount + 1 })),
       dismissSignInNudge: () => set({ signInNudgeDismissed: true }),
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -636,6 +641,7 @@ const useStore = create<AppState>()(
       name: 'english-card-bot-storage',
       onRehydrateStorage: () => (state) => {
         if (state) {
+          state.dictionariesLoaded = false;
           if (state.settings) {
             if (state.settings.baseLanguage?.includes('-')) {
               state.settings.baseLanguage = state.settings.baseLanguage.split('-')[0] as LanguageCode;

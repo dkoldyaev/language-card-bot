@@ -278,6 +278,9 @@ export default function WordList({ loading }: { loading: boolean }) {
             return (
               <Accordion
                 key={word.id}
+                data-testid="word-card"
+                data-word={word.text}
+                data-definitions={word.definitions.length}
                 sx={{
                   borderRadius: `${radiusTokens.lg}px !important`,
                   border: '1px solid',
@@ -287,7 +290,7 @@ export default function WordList({ loading }: { loading: boolean }) {
                   '&::before': { display: 'none' },
                 }}
               >
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />} data-testid="word-card-summary">
                   <Box sx={{ display: 'flex', width: '100%', alignItems: 'center', minWidth: 0 }}>
                     <Checkbox
                       checked={selectedWordIds.has(word.id)}

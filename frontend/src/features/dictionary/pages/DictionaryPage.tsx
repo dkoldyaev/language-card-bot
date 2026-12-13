@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import apiClient from '../../../shared/api/client';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
+import { useCanonicalDictionaryUrl } from '../../../shared/hooks/useCanonicalDictionaryUrl';
 import { useDictionaryCapabilities } from '../../../shared/hooks/useDictionaryCapabilities';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import {
@@ -41,6 +42,7 @@ export default function DictionaryPage() {
 
   const { locale } = useParams<{ locale: string }>();
   const activeDictionaryId = useActiveDictionaryId();
+  useCanonicalDictionaryUrl('dictionary');
   const { canCreateAnother, canSwitch } = useDictionaryCapabilities();
   const dictionaries = useStore((state) => state.dictionaries);
   const removeDictionary = useStore((state) => state.removeDictionary);

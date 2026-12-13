@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../shared/api/client';
-import useStore from '../store/useStore';
+import useStore, { type DictionaryItem } from '../store/useStore';
 import App from './App';
 
 describe('App Routing', () => {
@@ -100,5 +100,39 @@ describe('App Routing', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe('/de');
     });
+  });
+
+  it.each([
+    ['/en/dictionary/999', '/en/dictionary/7'],
+    ['/en/quiz/999', '/en/quiz/7'],
+    ['/en/dictionary/abc', '/en/dictionary/7'],
+  ])('replaces %s, a dictionary the user does not have, with the active one', async (from, to) => {
+    const spanish: DictionaryItem = { id: 7, name: 'Spanish deck', targetLanguage: 'es', baseLanguage: 'en', wordCount: 0, isActive: true };
+    vi.spyOn(apiClient, 'get').mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/dictionaries' ? { dictionaries: [spanish] } : {} })
+    );
+    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { token: 'dummy_token', mercureToken: 'm' } });
+    window.history.pushState({}, '', from);
+    useStore.setState({ dictionaries: [spanish], activeDictionaryId: 7 });
+
+    render(<App />);
+
+    await waitFor(() => expect(window.location.pathname).toBe(to));
+  });
+
+  it('opens a dictionary from a shared link even before the cached list knows it', async () => {
+    const known: DictionaryItem = { id: 7, name: 'Spanish deck', targetLanguage: 'es', baseLanguage: 'en', wordCount: 0, isActive: true };
+    const fresh: DictionaryItem = { id: 8, name: 'French deck', targetLanguage: 'fr', baseLanguage: 'en', wordCount: 0, isActive: false };
+    vi.spyOn(apiClient, 'get').mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/dictionaries' ? { dictionaries: [known, fresh] } : {} })
+    );
+    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { token: 'dummy_token', mercureToken: 'm' } });
+    window.history.pushState({}, '', '/en/dictionary/8');
+    useStore.setState({ dictionaries: [known], activeDictionaryId: 7 });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'French deck' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/en/dictionary/8');
   });
 });

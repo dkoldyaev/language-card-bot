@@ -214,4 +214,19 @@ describe('DashboardPage', () => {
     });
   });
 
+
+  it('greets an anonymous visitor without showing the technical account name', () => {
+    act(() => {
+      useStore.setState({
+        profile: { id: 42, username: 'anonymous-42', isAnonymous: true },
+        dictionaries: [{ id: 1, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true }],
+        activeDictionaryId: 1,
+      });
+    });
+
+    renderDashboard();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome.' })).toBeInTheDocument();
+    expect(screen.queryByText(/anonymous-42/)).not.toBeInTheDocument();
+  });
 });

@@ -120,4 +120,25 @@ describe('Layout', () => {
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/dictionaries'));
     expect(apiClient.post).not.toHaveBeenCalledWith('/dictionaries', expect.anything());
   });
+
+  it('gives a learner who deleted the last dictionary a fresh one', async () => {
+    const existing = { id: 1, name: 'Default', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true };
+    const replacement = { id: 2, name: 'EN (RU)', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true };
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/dictionaries' ? { dictionaries: [existing] } : {} })
+    );
+    vi.mocked(apiClient.post).mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/dictionaries' ? { dictionary: replacement } : {} })
+    );
+
+    await renderLayout('/ru');
+    await waitFor(() => expect(useStore.getState().dictionaries).toEqual([existing]));
+    expect(apiClient.post).not.toHaveBeenCalledWith('/dictionaries', expect.anything());
+
+    act(() => useStore.getState().removeDictionary(1));
+
+    await waitFor(() => expect(useStore.getState().activeDictionaryId).toBe(2));
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => url === '/dictionaries')).toHaveLength(1);
+    expect(useStore.getState().dictionaries).toEqual([replacement]);
+  });
 });

@@ -96,7 +96,7 @@ export default function Dashboard() {
       {/* Header Greeting */}
       <PageHeader
         overline={t('dashboard.overline')}
-        title={profile ? t('dashboard.welcomeUser', { name: profile.username }) : t('dashboard.welcomeGuest')}
+        title={profile && !profile.isAnonymous ? t('dashboard.welcomeUser', { name: profile.username }) : t('dashboard.welcomeGuest')}
         subtitle={t('dashboard.desc')}
       />
 
