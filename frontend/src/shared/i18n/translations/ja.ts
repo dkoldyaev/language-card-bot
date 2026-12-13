@@ -377,6 +377,7 @@ const ja = {
   'firstWords.languageError': '言語を変更できませんでした。もう一度お試しください。',
   'firstWords.submit': '単語を追加',
   'firstWords.preparingCards': 'カードを準備しています…',
+  'quiz.signInNudge': 'すでに{{count}}問に回答しました！ログインすると、単語と進捗をどの端末でも保持できます。',
 };
 
 export default ja;

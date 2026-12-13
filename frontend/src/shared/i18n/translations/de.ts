@@ -377,6 +377,7 @@ const de = {
   'firstWords.languageError': 'Die Sprache konnte nicht geändert werden. Bitte versuche es erneut.',
   'firstWords.submit': 'Wörter hinzufügen',
   'firstWords.preparingCards': 'Karten werden vorbereitet…',
+  'quiz.signInNudge': 'Stark — schon {{count}} Antworten! Melde dich an, damit deine Wörter und dein Fortschritt auf jedem Gerät erhalten bleiben.',
 };
 
 export default de;

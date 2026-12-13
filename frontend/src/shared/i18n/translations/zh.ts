@@ -376,6 +376,7 @@ const zh = {
   'firstWords.languageError': '无法更改语言，请重试。',
   'firstWords.submit': '添加单词',
   'firstWords.preparingCards': '正在准备卡片…',
+  'quiz.signInNudge': '太棒了，已经回答了 {{count}} 题！登录后，单词和进度可在任何设备上保留。',
 };
 
 export default zh;

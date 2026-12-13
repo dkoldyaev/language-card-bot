@@ -377,6 +377,7 @@ const tr = {
   'firstWords.languageError': 'Dil değiştirilemedi. Lütfen tekrar deneyin.',
   'firstWords.submit': 'Kelimeleri ekle',
   'firstWords.preparingCards': 'Kartlarınız hazırlanıyor…',
+  'quiz.signInNudge': 'Harika, şimdiden {{count}} cevap! Kelimelerinizi ve ilerlemenizi her cihazda korumak için giriş yapın.',
 };
 
 export default tr;

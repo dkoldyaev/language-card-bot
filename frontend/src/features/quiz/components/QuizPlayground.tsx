@@ -26,6 +26,7 @@ import {
   spacingTokens,
 } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
+import SignInNudge from './SignInNudge';
 
 const handleTranslateDefinition = async () => {
   try {
@@ -97,6 +98,7 @@ export default function QuizPlayground() {
       trackEvent('Card Answered');
       const dictionaryId = useStore.getState().activeDictionaryId;
       const res = await apiClient.post('/quiz/answer', { suggestion, dictionaryId });
+      useStore.getState().recordQuizAnswer();
       if (res.data?.evaluation) {
         useStore.getState().setQuizEvaluation({
           result: res.data.evaluation.result,
@@ -131,6 +133,7 @@ export default function QuizPlayground() {
 
   return (
     <Box className="animate-fade-in" sx={{ width: '100%' }}>
+      <SignInNudge />
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, mb: spacingTokens.section_header_gap * 1.5 }}>
         <Box>
           <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>
@@ -447,6 +450,7 @@ export default function QuizPlayground() {
                     const dictionaryId = useStore.getState().activeDictionaryId;
                     apiClient.post('/quiz/answer', { suggestion: variant, dictionaryId })
                       .then((res) => {
+                        useStore.getState().recordQuizAnswer();
                         if (res.data?.evaluation) {
                           useStore.getState().setQuizEvaluation({
                             result: res.data.evaluation.result,

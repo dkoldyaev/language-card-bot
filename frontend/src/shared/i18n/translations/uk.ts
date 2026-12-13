@@ -376,6 +376,7 @@ const uk = {
   'firstWords.languageError': 'Не вдалося змінити мову. Спробуйте ще раз.',
   'firstWords.submit': 'Додати слова',
   'firstWords.preparingCards': 'Готуємо картки…',
+  'quiz.signInNudge': 'Чудово — вже {{count}} відповідей! Увійдіть, щоб слова й прогрес збереглися на будь-якому пристрої.',
 };
 
 export default uk;

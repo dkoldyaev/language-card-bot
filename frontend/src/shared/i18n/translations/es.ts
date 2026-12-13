@@ -377,6 +377,7 @@ const es = {
   'firstWords.languageError': 'No se pudo cambiar el idioma. Inténtalo de nuevo.',
   'firstWords.submit': 'Añadir palabras',
   'firstWords.preparingCards': 'Preparando tus tarjetas…',
+  'quiz.signInNudge': '¡Bien hecho, ya llevas {{count}} respuestas! Inicia sesión para conservar tus palabras y tu progreso en cualquier dispositivo.',
 };
 
 export default es;

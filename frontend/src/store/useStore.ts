@@ -220,6 +220,11 @@ interface AppState {
   setDefinitionImagesBatch: (items: Array<{ id: number; images: QuizCardImageItem[] }>) => void;
   hasSeenOnboarding: boolean;
   setHasSeenOnboarding: (hasSeen: boolean) => void;
+  /** Quiz answers given in this session; drives the suggestion to sign in. */
+  quizAnswerCount: number;
+  recordQuizAnswer: () => void;
+  signInNudgeDismissed: boolean;
+  dismissSignInNudge: () => void;
   presets: PresetItem[];
   setPresets: (presets: PresetItem[]) => void;
   reset: () => void;
@@ -247,6 +252,8 @@ const initialState = {
   themeMode: 'light' as 'light' | 'dark' | 'system',
   hasSeenOnboarding: false,
   hasCompletedGuestOnboarding: false,
+  quizAnswerCount: 0,
+  signInNudgeDismissed: false,
 };
 
 export const normalizeWordDefinitions = (word: UnnormalizedWord | DictionaryWord, baseLang?: string): DictionaryWord => {
@@ -286,6 +293,8 @@ const useStore = create<AppState>()(
     (set) => ({
       ...initialState,
       setHasSeenOnboarding: (hasSeenOnboarding) => set({ hasSeenOnboarding }),
+      recordQuizAnswer: () => set((state) => ({ quizAnswerCount: state.quizAnswerCount + 1 })),
+      dismissSignInNudge: () => set({ signInNudgeDismissed: true }),
       setHasCompletedGuestOnboarding: (hasCompletedGuestOnboarding) => set({ hasCompletedGuestOnboarding }),
       setThemeMode: (themeMode) => set({ themeMode }),
       toggleThemeMode: () => set((state) => {

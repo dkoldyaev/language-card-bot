@@ -377,6 +377,7 @@ const ru = {
   'firstWords.languageError': 'Не удалось сменить язык. Попробуйте ещё раз.',
   'firstWords.submit': 'Добавить слова',
   'firstWords.preparingCards': 'Готовим карточки…',
+  'quiz.signInNudge': 'Отлично — уже {{count}} ответов! Войдите, чтобы слова и прогресс сохранились на любом устройстве.',
 };
 
 export default ru;
