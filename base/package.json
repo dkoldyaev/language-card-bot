@@ -20,6 +20,7 @@
     "test:e2e": "MERCURE_JWT_KEY=test_mercure_jwt_key DEFINER_APP_TYPE=mock TRANSLATOR_APP_TYPE=mock LLM_PROVIDER=mock LLM_MODEL=mock IMAGE_GENERATOR_API_URL=http://localhost:3000 IMAGE_GENERATOR_PROVIDER=mock SUPPORTED_LANGUAGES=en,ru,es,de,fr,it,pt,zh,ja,tr,uk vitest run -c vitest.e2e.config.ts",
     "test:ts": "tsc --noEmit",
     "test:unit": "MERCURE_JWT_KEY=test_mercure_jwt_key DEFINER_APP_TYPE=mock TRANSLATOR_APP_TYPE=mock LLM_PROVIDER=mock LLM_MODEL=mock IMAGE_GENERATOR_API_URL=http://localhost:3000 IMAGE_GENERATOR_PROVIDER=mock SUPPORTED_LANGUAGES=en,ru,es,de,fr,it,pt,zh,ja,tr,uk vitest run --fileParallelism false",
+    "users:cleanup-anonymous": "node run-script.js manage-users cleanup-anonymous",
     "users:create-admin": "node run-script.js manage-users create-admin",
     "users:feature-disable": "node run-script.js manage-users feature-disable",
     "users:feature-enable": "node run-script.js manage-users feature-enable",

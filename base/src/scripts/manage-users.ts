@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { deleteAbandonedAnonymousUsers, findAbandonedAnonymousUsers } from '../features/auth/anonymous_cleanup.service';
 import { featureCommandNames, getFeatureFromCommandName, setUserFeature } from '../features/user_features/user_features.service';
 import { prisma } from '../prisma';
 
@@ -142,6 +143,24 @@ async function setFeature(identifier: string | undefined, featureName: string | 
   console.log(`\n${feature} is now ${enabled ? 'ON' : 'OFF'} for user #${user.id} (${user.email}).`);
 }
 
+async function cleanupAnonymous(daysArg: string | undefined, dryRun: boolean) {
+  const days = Number(daysArg);
+  if (!Number.isInteger(days) || days < 1) {
+    console.error('Error: the number of inactive days is required.');
+    console.log('Usage: npm run users:cleanup-anonymous <days> [--dry-run]');
+    process.exit(1);
+  }
+
+  if (dryRun) {
+    const users = await findAbandonedAnonymousUsers(days);
+    console.log(`\n${users.length} anonymous user(s) inactive for more than ${days} days would be deleted.`);
+    return;
+  }
+
+  const deleted = await deleteAbandonedAnonymousUsers(days);
+  console.log(`\nDeleted ${deleted} anonymous user(s) inactive for more than ${days} days.`);
+}
+
 async function main() {
   const [,, command, ...args] = process.argv;
   const target = args[0];
@@ -191,6 +210,9 @@ async function main() {
         await createOrUpdateAdmin(emailArg, nameArg);
         break;
       }
+      case 'cleanup-anonymous':
+        await cleanupAnonymous(target, args.includes('--dry-run'));
+        break;
       case 'feature-enable':
         await setFeature(target, args[1], true);
         break;
@@ -206,6 +228,7 @@ Available commands:
   make-regular <id | email>           - Set user as regular (revoke admin privileges)
   feature-enable <id | email> <name>  - Turn a feature on (multiple-dictionaries, card-images)
   feature-disable <id | email> <name> - Turn a feature off
+  cleanup-anonymous <days> [--dry-run] - Delete anonymous users inactive for more than <days>
 
 Examples:
   npm run users:list
