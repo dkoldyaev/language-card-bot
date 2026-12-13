@@ -88,11 +88,19 @@ export function calculateStreak(dates: Date[], now: Date = new Date()): number {
   return streak;
 }
 
+/** The dictionary does not exist or belongs to someone else. */
+export class DashboardDictionaryNotFoundError extends Error {
+  constructor() {
+    super('Dictionary not found');
+    this.name = 'DashboardDictionaryNotFoundError';
+  }
+}
+
 export async function getDashboardStats(userId: number, dictionaryId: number): Promise<DashboardStats> {
   const dict = await prisma.dictionary.findFirst({ where: { id: dictionaryId, userId } });
   
   if (!dict) {
-    throw new Error('Dictionary not found');
+    throw new DashboardDictionaryNotFoundError();
   }
 
   const cacheKey = `dashboard:stats:${userId}:${dict.id}`;

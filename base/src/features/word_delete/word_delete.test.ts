@@ -113,4 +113,35 @@ describe('Word Delete Endpoint', () => {
       where: { id: 99 }
     });
   });
+
+  describe('bulk delete', () => {
+    const token = () => jwt.sign({ id: 1, username: 'testuser' }, JWT_SECRET, { expiresIn: '1h' });
+
+    it('deletes the listed words when the user owns every one of them', async () => {
+      prismaMock.word.count.mockResolvedValue(2);
+      prismaMock.word.deleteMany.mockResolvedValue({ count: 2 });
+
+      const res = await request(app)
+        .post('/api/v1/word_delete/bulk')
+        .set('Authorization', `Bearer ${token()}`)
+        .send({ wordIds: [10, 11, 11] });
+
+      expect(res.status).toBe(200);
+      expect(prismaMock.word.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: [10, 11] }, dictionary: { userId: 1 } },
+      });
+    });
+
+    it('refuses the whole list and deletes nothing when any word is not the user\'s', async () => {
+      prismaMock.word.count.mockResolvedValue(1);
+
+      const res = await request(app)
+        .post('/api/v1/word_delete/bulk')
+        .set('Authorization', `Bearer ${token()}`)
+        .send({ wordIds: [10, 99] });
+
+      expect(res.status).toBe(404);
+      expect(prismaMock.word.deleteMany).not.toHaveBeenCalled();
+    });
+  });
 });

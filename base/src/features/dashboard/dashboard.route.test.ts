@@ -75,4 +75,16 @@ describe('Dashboard Route', () => {
       masteredWords: 0,
     });
   });
+
+  it('answers 404 for a dictionary the user does not own', async () => {
+    const token = jwt.sign({ id: 99, username: 'dash_user' }, JWT_SECRET, { expiresIn: '1h' });
+    prismaMock.dictionary.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .get('/api/v1/dashboard/stats?dictionaryId=5')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(404);
+    expect(prismaMock.dictionary.findFirst).toHaveBeenCalledWith({ where: { id: 5, userId: 99 } });
+  });
 });

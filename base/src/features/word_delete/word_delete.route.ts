@@ -15,16 +15,15 @@ router.post('/bulk', authMiddleware, async (req: Request<Record<string, never>, 
   }
 
   try {
-    await prisma.word.deleteMany({
-      where: {
-        id: {
-          in: wordIds
-        },
-        dictionary: {
-          userId: userId
-        }
-      }
-    });
+    // All or nothing: a list with any word the user does not own is refused as a whole.
+    const requestedIds = [...new Set(wordIds)];
+    const ownedFilter = { id: { in: requestedIds }, dictionary: { userId } };
+    const ownedCount = await prisma.word.count({ where: ownedFilter });
+    if (ownedCount !== requestedIds.length) {
+      return res.status(404).json({ error: 'Word not found' });
+    }
+
+    await prisma.word.deleteMany({ where: ownedFilter });
 
     await invalidateDashboardCache(userId);
 
