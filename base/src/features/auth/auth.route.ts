@@ -7,6 +7,7 @@ import { env } from '../../core/env';
 import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 import { prisma } from '../../prisma';
+import { allowAnonymousSession } from '../limits/quota.service';
 import { getUserFeatureFlags } from '../user_features/user_features.service';
 import { getAuthUser, issueAccessToken } from './auth.service';
 import {
@@ -53,8 +54,11 @@ async function getAnonymousUser(req: Pick<Request, 'user'>) {
   return user;
 }
 
-router.post('/anonymous', async (_req: Request, res: Response<AuthResponse | { error: string }>) => {
+router.post('/anonymous', async (req: Request, res: Response<AuthResponse | { error: string }>) => {
   try {
+    if (!(await allowAnonymousSession(req.ip ?? 'unknown'))) {
+      return res.status(429).json({ error: 'Too many new sessions from this network, try again later' });
+    }
     const anonymousId = randomUUID();
     const email = `anonymous-${anonymousId}@anonymous.local`;
     const user = await prisma.user.create({

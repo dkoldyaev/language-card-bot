@@ -8,10 +8,15 @@ import { env } from '../../core/env';
 import { appEvents, Events } from '../../core/events';
 import { prisma } from '../../prisma';
 import * as eventBusService from '../event_bus/event_bus.service';
+import { releaseWordQuota, reserveWordQuota } from '../limits/quota.service';
 
 vi.mock('../../prisma');
 vi.mock('../event_bus/event_bus.service', () => ({
   publishEvent: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../limits/quota.service', () => ({
+  reserveWordQuota: vi.fn(),
+  releaseWordQuota: vi.fn(),
 }));
 
 const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
@@ -25,6 +30,8 @@ describe('POST /api/v1/add_word/batch', () => {
   beforeEach(() => {
     mockReset(prismaMock);
     vi.clearAllMocks();
+    // Unlimited unless a test says otherwise.
+    vi.mocked(reserveWordQuota).mockImplementation(async (_userId, requested) => requested);
   });
 
   afterEach(() => {
@@ -99,6 +106,7 @@ describe('POST /api/v1/add_word/batch', () => {
       message: 'Words processed successfully',
       addedCount: 2,
       duplicateCount: 0,
+      limitedCount: 0,
     });
 
     expect(prismaMock.word.createManyAndReturn).toHaveBeenCalledWith({
@@ -158,6 +166,7 @@ describe('POST /api/v1/add_word/batch', () => {
       message: 'Words processed successfully',
       addedCount: 1,
       duplicateCount: 2,
+      limitedCount: 0,
     });
 
     expect(prismaMock.word.createManyAndReturn).toHaveBeenCalledWith({
@@ -184,6 +193,59 @@ describe('POST /api/v1/add_word/batch', () => {
       words: [
         { wordId: 102, wordText: 'dog' },
       ],
+    });
+  });
+
+  describe('anonymous daily word limit', () => {
+    const dictionary = { id: 5, userId, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', createdAt: new Date() } as Dictionary;
+    const send = (words: string[]) =>
+      request(app).post('/api/v1/add_word/batch').set('Authorization', `Bearer ${token}`).send({ words, dictionaryId: 5 });
+
+    beforeEach(() => {
+      prismaMock.dictionary.findFirst.mockResolvedValue(dictionary);
+      prismaMock.word.findMany.mockResolvedValue([]);
+    });
+
+    it('adds only the words that fit into the quota and reports the rest', async () => {
+      vi.mocked(reserveWordQuota).mockResolvedValue(1);
+      prismaMock.word.createManyAndReturn.mockResolvedValue([{ id: 101, dictionaryId: 5, text: 'cat' } as Word]);
+
+      const res = await send(['cat', 'dog', 'owl']);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ addedCount: 1, limitedCount: 2 });
+      expect(reserveWordQuota).toHaveBeenCalledWith(userId, 3);
+      expect(prismaMock.word.createManyAndReturn).toHaveBeenCalledWith(
+        expect.objectContaining({ data: [{ dictionaryId: 5, text: 'cat' }] })
+      );
+    });
+
+    it('answers 429 without touching the database when the quota is used up', async () => {
+      vi.mocked(reserveWordQuota).mockResolvedValue(0);
+
+      const res = await send(['cat']);
+
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe('WORD_QUOTA_EXCEEDED');
+      expect(prismaMock.word.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('does not charge duplicates against the quota', async () => {
+      prismaMock.word.findMany.mockResolvedValue([{ text: 'cat' } as Word]);
+
+      const res = await send(['cat']);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ addedCount: 0, duplicateCount: 1, limitedCount: 0 });
+      expect(reserveWordQuota).toHaveBeenCalledWith(userId, 0);
+    });
+
+    it('gives the quota back when a concurrent request created a word first', async () => {
+      prismaMock.word.createManyAndReturn.mockResolvedValue([{ id: 101, dictionaryId: 5, text: 'cat' } as Word]);
+
+      await send(['cat', 'dog']);
+
+      expect(releaseWordQuota).toHaveBeenCalledWith(userId, 1);
     });
   });
 });

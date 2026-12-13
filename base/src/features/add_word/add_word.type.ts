@@ -20,5 +20,14 @@ export interface AddWordBatchResponse {
   message: string;
   addedCount: number;
   duplicateCount: number;
+  /** Words left out because the anonymous daily word limit was reached. */
+  limitedCount: number;
+}
+
+export const WORD_QUOTA_EXCEEDED = 'WORD_QUOTA_EXCEEDED';
+
+export interface WordQuotaExceededResponse {
+  error: string;
+  code: typeof WORD_QUOTA_EXCEEDED;
 }
 

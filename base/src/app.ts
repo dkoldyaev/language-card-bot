@@ -32,6 +32,8 @@ import imageRoutes from './features/image/image.route';
 dotenv.config();
 
 const app: Express = express();
+// Traefik is the single proxy in front of the API: trust it for req.ip (used by rate limits).
+app.set('trust proxy', 1);
 
 const corsOrigin = env.CORS_ORIGIN === '*'
   ? true

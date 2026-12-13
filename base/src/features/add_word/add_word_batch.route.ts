@@ -6,11 +6,17 @@ import { getAuthUser } from '../auth/auth.service';
 import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type { DictionaryAddDuplicateEvent } from '../event_bus/event_bus.type';
-import type { AddWordBatchRequest, AddWordBatchResponse } from './add_word.type';
+import { releaseWordQuota, reserveWordQuota } from '../limits/quota.service';
+import {
+  type AddWordBatchRequest,
+  type AddWordBatchResponse,
+  WORD_QUOTA_EXCEEDED,
+  type WordQuotaExceededResponse,
+} from './add_word.type';
 
 const router = Router();
 
-router.post('/', authMiddleware, async (req: Request<Record<string, never>, unknown, AddWordBatchRequest>, res: Response<AddWordBatchResponse | { error: string }>) => {
+router.post('/', authMiddleware, async (req: Request<Record<string, never>, unknown, AddWordBatchRequest>, res: Response<AddWordBatchResponse | WordQuotaExceededResponse | { error: string }>) => {
   const { words, dictionaryId } = req.body;
 
   if (!Array.isArray(words) || words.length === 0) {
@@ -70,11 +76,19 @@ router.post('/', authMiddleware, async (req: Request<Record<string, never>, unkn
       await publishEvent(username, payload).catch((e) => console.error('Mercure publish error:', e));
     }
 
+    const granted = await reserveWordQuota(userId, wordsToCreate.length);
+    const allowedWords = wordsToCreate.slice(0, granted);
+    const limitedCount = wordsToCreate.length - allowedWords.length;
+
+    if (wordsToCreate.length > 0 && allowedWords.length === 0) {
+      return res.status(429).json({ error: 'Daily word limit reached', code: WORD_QUOTA_EXCEEDED });
+    }
+
     let createdWords: { id: number; text: string; dictionaryId: number }[] = [];
 
-    if (wordsToCreate.length > 0) {
+    if (allowedWords.length > 0) {
       createdWords = await prisma.word.createManyAndReturn({
-        data: wordsToCreate.map((text) => ({
+        data: allowedWords.map((text) => ({
           dictionaryId: dictionaryId,
           text,
         })),
@@ -84,7 +98,12 @@ router.post('/', authMiddleware, async (req: Request<Record<string, never>, unkn
           dictionaryId: true,
         },
         skipDuplicates: true,
+      }).catch(async (error: unknown) => {
+        await releaseWordQuota(userId, allowedWords.length);
+        throw error;
       });
+      // A concurrent request may have created some of them first; give those back.
+      await releaseWordQuota(userId, allowedWords.length - createdWords.length);
     }
 
     if (createdWords.length > 0) {
@@ -105,6 +124,7 @@ router.post('/', authMiddleware, async (req: Request<Record<string, never>, unkn
       message: 'Words processed successfully',
       addedCount: createdWords.length,
       duplicateCount: duplicateWords.length,
+      limitedCount,
     });
   } catch (error) {
     console.error('Add word batch error:', error);

@@ -1,41 +1,42 @@
-import type { PrismaClient, } from '@prisma/client';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type mockDeep, mockReset } from 'vitest-mock-extended';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../../app';
 import { env } from '../../core/env';
-import { prisma } from '../../prisma';
-import { publishEvent } from '../event_bus/event_bus.service';
+import { getWordQuota } from '../limits/quota.service';
 
-vi.mock('../../prisma');
-vi.mock('../event_bus/event_bus.service', () => ({
-  publishEvent: vi.fn()
+vi.mock('../limits/quota.service', () => ({
+  getWordQuota: vi.fn(),
+  allowAnonymousSession: vi.fn().mockResolvedValue(true),
 }));
 
-const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
+describe('GET /api/v1/settings/word-quota', () => {
+  const token = jwt.sign({ id: 3, username: 'anonymous-3' }, env.JWT_SECRET, { expiresIn: '1h' });
 
-describe('Settings Endpoint', () => {
-  const JWT_SECRET = env.JWT_SECRET;
-  const MERCURE_URL = 'http://localhost:9090/.well-known/mercure';
-
-  beforeEach(async () => {
-    process.env.MERCURE_URL = MERCURE_URL;
-    process.env.MERCURE_JWT = 'test_mercure_jwt';
-    process.env.JWT_SECRET = JWT_SECRET;
-
-    vi.mocked(publishEvent).mockResolvedValue();
-
-    mockReset(prismaMock);
+  beforeEach(() => {
+    vi.mocked(getWordQuota).mockReset();
   });
 
-  afterEach(async () => {
-    vi.clearAllMocks();
+  it('requires authentication', async () => {
+    const res = await request(app).get('/api/v1/settings/word-quota');
+    expect(res.status).toBe(401);
   });
 
-  it('should return guest policy without auth', async () => {
-    const res = await request(app).get('/api/v1/settings/guest-policy');
+  it('reports the remaining daily words of an anonymous user', async () => {
+    vi.mocked(getWordQuota).mockResolvedValue({ limit: 10, remaining: 4 });
+
+    const res = await request(app).get('/api/v1/settings/word-quota').set('Authorization', `Bearer ${token}`);
+
     expect(res.status).toBe(200);
-    expect(typeof res.body.allowGuestAi).toBe('boolean');
-    expect(typeof res.body.dailyLimit).toBe('number');
+    expect(res.body).toEqual({ quota: { limit: 10, remaining: 4 } });
+    expect(getWordQuota).toHaveBeenCalledWith(3);
+  });
+
+  it('reports no limit for a registered user', async () => {
+    vi.mocked(getWordQuota).mockResolvedValue(null);
+
+    const res = await request(app).get('/api/v1/settings/word-quota').set('Authorization', `Bearer ${token}`);
+
+    expect(res.body).toEqual({ quota: null });
   });
 });

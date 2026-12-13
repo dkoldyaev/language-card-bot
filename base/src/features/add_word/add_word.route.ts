@@ -7,7 +7,8 @@ import { getAuthUser } from '../auth/auth.service';
 import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type { DictionaryAddDuplicateEvent } from '../event_bus/event_bus.type';
-import { type AddWordRequest, AddWordSchema } from './add_word.type';
+import { releaseWordQuota, reserveWordQuota } from '../limits/quota.service';
+import { type AddWordRequest, AddWordSchema, WORD_QUOTA_EXCEEDED } from './add_word.type';
 
 const router = Router();
 
@@ -49,12 +50,21 @@ router.post('/', authMiddleware, validateRequest(AddWordSchema), async (req: Req
       return res.json({ message: 'Word already exists' });
     }
 
-    const newWord = await prisma.word.create({
-      data: {
-        dictionaryId: dictionaryId,
-        text: wordText,
-      },
-    });
+    if ((await reserveWordQuota(userId, 1)) === 0) {
+      return res.status(429).json({ error: 'Daily word limit reached', code: WORD_QUOTA_EXCEEDED });
+    }
+
+    const newWord = await prisma.word
+      .create({
+        data: {
+          dictionaryId: dictionaryId,
+          text: wordText,
+        },
+      })
+      .catch(async (error: unknown) => {
+        await releaseWordQuota(userId, 1);
+        throw error;
+      });
 
     await invalidateDashboardCache(userId, dictionaryId);
 

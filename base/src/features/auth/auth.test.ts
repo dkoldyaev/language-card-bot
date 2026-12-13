@@ -40,8 +40,12 @@ import { type mockDeep, mockReset } from 'vitest-mock-extended';
 import app from '../../app';
 import { env } from '../../core/env';
 import { prisma } from '../../prisma';
+import { allowAnonymousSession } from '../limits/quota.service';
 
 vi.mock('../../prisma');
+vi.mock('../limits/quota.service', () => ({
+  allowAnonymousSession: vi.fn().mockResolvedValue(true),
+}));
 
 const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
 
@@ -78,6 +82,15 @@ describe('Auth Endpoints', () => {
           }),
         }),
       }));
+    });
+
+    it('refuses new anonymous sessions once the network exceeds its hourly limit', async () => {
+      vi.mocked(allowAnonymousSession).mockResolvedValueOnce(false);
+
+      const res = await request(app).post('/api/v1/auth/anonymous');
+
+      expect(res.status).toBe(429);
+      expect(prismaMock.user.create).not.toHaveBeenCalled();
     });
 
     it('gives anonymous users a year-long token because it is their only credential', async () => {
