@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { register, login } from './helpers';
+import { register, wordCard } from './helpers';
 
 test.describe('Presets & Admin Flow', () => {
   test.beforeEach(async ({ page }) => {
@@ -14,7 +14,6 @@ test.describe('Presets & Admin Flow', () => {
   test('regular user cannot access presets in navigation or direct URL', async ({ page }, testInfo) => {
     const regularUsername = `reguser_${Date.now()}_${testInfo.workerIndex}`;
     await register(page, regularUsername, { name: 'Regular deck', targetLanguage: 'en', baseLanguage: 'ru' });
-    await login(page, regularUsername);
 
     // Verify "Presets" link is not present in navigation
     await expect(page.getByRole('link', { name: 'Presets' })).not.toBeVisible();
@@ -30,7 +29,6 @@ test.describe('Presets & Admin Flow', () => {
 
     const adminUsername = `admin_${Date.now()}_${testInfo.workerIndex}`;
     await register(page, adminUsername, { name: 'Spanish Learner', targetLanguage: 'es', baseLanguage: 'en' });
-    await login(page, adminUsername);
 
     // Verify "Presets" is visible in sidebar for admin
     const presetsNav = page.locator('nav').getByText('Presets');
@@ -57,7 +55,7 @@ test.describe('Presets & Admin Flow', () => {
     await submitBtn.click();
 
     // Wait for card to appear
-    const presetCard = page.locator('.MuiCard-root').filter({ hasText: presetTitle });
+    const presetCard = page.locator('[data-testid^="preset-card-"]').filter({ hasText: presetTitle });
     await expect(presetCard).toBeVisible();
 
     // Verify "Apply to Dict" button is NOT present on Presets card
@@ -69,15 +67,15 @@ test.describe('Presets & Admin Flow', () => {
 
     const presetsSection = page.getByTestId('dictionary-presets-section');
     await expect(presetsSection).toBeVisible();
-    const presetItem = presetsSection.locator('.MuiCard-root').filter({ hasText: presetTitle });
+    const presetItem = presetsSection.locator('[data-testid^="preset-card-"]').filter({ hasText: presetTitle });
     await expect(presetItem).toBeVisible();
 
     // Apply preset to dictionary from the dictionary page
     await presetItem.getByRole('button', { name: 'Add to Dictionary' }).click();
-    await expect(page.locator('text=Added "').first()).toBeVisible();
+    await expect(page.getByText(`Added "${presetTitle}"`, { exact: false })).toBeVisible();
 
     // The default template contains the word "hola"
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'hola' })).toBeVisible();
+    await expect(wordCard(page, 'hola')).toBeVisible();
   });
 
 });

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { register, login } from './helpers';
+import { register } from './helpers';
 
 test.describe('English Card Bot Frontend E2E', () => {
   test.beforeEach(async ({ page }, testInfo) => {
@@ -14,12 +14,12 @@ test.describe('English Card Bot Frontend E2E', () => {
     const username = `testuser_${Date.now()}_${testInfo.workerIndex}`;
     // We register and then login the user for each test
     await register(page, username, { name: 'App deck', targetLanguage: 'en', baseLanguage: 'ru' });
-    await login(page, username);
   });
 
-  test('should display Dashboard page', async ({ page }) => {
+  test('sends the bare root to the dashboard of a locale', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('text=Welcome')).toBeVisible();
+    await expect(page).toHaveURL('/en');
+    await expect(page.getByRole('heading', { name: /^Welcome, / })).toBeVisible();
   });
 
   test('should redirect /settings to dashboard', async ({ page }) => {

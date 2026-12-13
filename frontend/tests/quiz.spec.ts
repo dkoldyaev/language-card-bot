@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { register, login, addWordsAndAwaitDefinitions } from './helpers';
+import { addWordsAndAwaitDefinitions, currentQuizWord, openQuiz, register } from './helpers';
 
 test.describe('Quiz Operations', () => {
   test.beforeEach(async ({ page }, testInfo) => {
@@ -11,206 +11,96 @@ test.describe('Quiz Operations', () => {
     page.on('pageerror', error => console.log(`[PAGE ERROR]: ${error.message}`));
 
     const username = `testuser_${Date.now()}_${testInfo.workerIndex}`;
-    // We register and then login the user for each test
     await register(page, username, { name: 'Quiz deck', targetLanguage: 'en', baseLanguage: 'ru' });
-    await login(page, username);
   });
 
-  test('should disable quiz when dictionary is empty and show locked state on /quiz', async ({ page }) => {
-    // Go back to dashboard to check states.
+  test('offers no quiz before there are words', async ({ page }) => {
     await page.locator('nav').getByText('Dashboard').click();
 
-    // User starts with 0 words in dictionary on Dashboard
-    const dashboardQuizBtn = page.locator('button:has-text("Start a quiz")');
-    await expect(dashboardQuizBtn).toBeDisabled();
-    await expect(page.locator('text=Add words to your dictionary to start practicing.')).toBeVisible();
-
-    // Check Sidebar Quiz item is disabled
-    const sidebarQuizBtn = page.locator('button:has-text("Quiz")').first();
-    await expect(sidebarQuizBtn).toBeDisabled();
+    await expect(page.getByTestId('first-words-card')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start a quiz' })).toHaveCount(0);
+    await expect(page.locator('nav').getByRole('button', { name: 'Quiz' })).toBeDisabled();
   });
 
-  test('should navigate to Quiz and click Start Quiz', async ({ page }) => {
-    // Add a word first so the quiz has content
+  test('answers a card by typing, translates it and switches definitions', async ({ page }) => {
     await addWordsAndAwaitDefinitions(page, ['apple'], { waitForTranslations: true });
+    await openQuiz(page);
 
-    await page.locator('nav').getByText('Quiz').click();
-    await expect(async () => {
-      const heading = page.getByRole('heading', { name: 'Quiz' });
-      if (await heading.isVisible()) return;
-      const startBtn = page.locator('button:has-text("Start Quiz")');
-      if (await startBtn.isVisible()) {
-        await startBtn.click();
-      }
-      await expect(heading).toBeVisible({ timeout: 3000 });
-    }).toPass({ timeout: 20000 });
-
-    await page.reload();
+    // The quiz keeps its address: a reload shows the same dictionary's quiz.
     await expect(page).toHaveURL(/\/en\/quiz\/\d+$/);
-    await expect(page.getByRole('heading', { name: 'Quiz' })).toBeVisible({ timeout: 20000 });
-
-    const cardContent = page.locator('.MuiCardContent-root').first();
-    await expect(cardContent).toContainText('[Mock] Definition');
-    await expect(cardContent).toContainText('for apple in en');
+    await page.reload();
+    const definition = page.getByTestId('quiz-definition');
+    await expect(definition).toContainText('[Mock] Definition');
+    await expect(definition).toContainText('for apple in en');
 
     const answerInput = page.getByLabel(/Your answer/i);
-    const submitBtn = page.locator('button[type="submit"]');
+    const submitBtn = page.getByRole('button', { name: 'Submit', exact: true });
+    const result = page.getByTestId('quiz-result');
 
-    // 1. Test Incorrect Answer
     await answerInput.fill('banana');
     await submitBtn.click();
-    await expect(page.locator('text=Incorrect 😢')).toBeVisible();
-    await expect(page.locator('text=banana')).toBeVisible();
+    await expect(result).toHaveAttribute('data-result', 'INCORRECT');
+    await expect(result).toContainText('banana');
 
-    // 2. Test Typo (Close Match)
     await answerInput.fill('aple');
     await submitBtn.click();
-    await expect(page.locator('text=Close Match 🤔')).toBeVisible();
-    await expect(page.locator('text=aple')).toBeVisible();
+    await expect(result).toHaveAttribute('data-result', 'CLOSE_MATCH');
+    await expect(result).toContainText('aple');
 
-    // 3. Test Translate 
     const translateButton = page.getByRole('button', { name: 'Translate definition' });
-    expect(translateButton).not.toBeDisabled({ timeout: 3000 });
+    await expect(translateButton).toBeEnabled();
     await translateButton.click();
-    await expect(page.getByText(/Translation: \[MOCK: en -> ru\] \[Mock] Definition/)).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText(/Translation: \[MOCK: en -> ru\] \[Mock] Definition/)).toBeVisible();
     await expect(translateButton).toBeDisabled();
 
-    // 4. Test Another Definition
-    const currentDefText = await cardContent.innerText();
-    await page.click('button:has-text("Another definition")');
+    const firstDefinition = await definition.innerText();
+    await page.getByRole('button', { name: 'Another definition' }).click();
+    await expect(definition).not.toHaveText(firstDefinition);
+    await expect(definition).toContainText('[Mock] Definition');
 
-    // Wait for the definition to change
-    await expect(async () => {
-      const newDefText = await cardContent.innerText();
-      expect(newDefText).not.toEqual(currentDefText);
-      expect(newDefText).toContain('[Mock] Definition');
-    }).toPass();
-
-    // 5. Test Correct Answer
     await answerInput.fill('apple');
     await submitBtn.click();
-    await expect(page.locator('text=Success! 🎉')).toBeVisible();
-    await expect(page.getByText('apple', { exact: true })).toBeVisible();
-    await expect(page.locator('text=Success! 🎉')).toBeHidden();
+    await expect(result).toHaveAttribute('data-result', 'SUCCESS');
   });
 
-  test('should go to the next card in case of success answer', async ({ page }) => {
-    // Add a word first so the quiz has content
-    await addWordsAndAwaitDefinitions(page, ['apple', 'banana']);
+  test('moves to the next card after a correct answer', async ({ page }) => {
+    const words = ['apple', 'banana'];
+    await addWordsAndAwaitDefinitions(page, words);
+    await openQuiz(page);
 
-    await page.locator('nav').getByText('Quiz').click();
-    await expect(async () => {
-      const heading = page.getByRole('heading', { name: 'Quiz' });
-      if (await heading.isVisible()) return;
-      const startBtn = page.locator('button:has-text("Start Quiz")');
-      if (await startBtn.isVisible()) {
-        await startBtn.click();
-      }
-      await expect(heading).toBeVisible({ timeout: 3000 });
-    }).toPass({ timeout: 20000 });
-
-    const cardContent = page.locator('.MuiCardContent-root').first();
-    await expect(cardContent).toContainText('[Mock] Definition');
-    const initialDefText = await cardContent.innerText();
-    let currentWord = 'apple';
-    let nextWord = 'banana';
-
-    if (initialDefText.includes('for banana')) {
-      currentWord = 'banana';
-      nextWord = 'apple';
-    }
-
-    await expect(cardContent).toContainText(`for ${currentWord} in en`);
-
+    const word = await currentQuizWord(page, words);
+    const nextWord = words.find((candidate) => candidate !== word);
     const answerInput = page.getByLabel(/Your answer/i);
-    const submitBtn = page.locator('button[type="submit"]');
 
-    // Test Correct Answer
-    await answerInput.fill(currentWord);
-    await submitBtn.click();
-    await expect(page.locator('text=Success! 🎉')).toBeVisible();
-    await expect(page.getByText(currentWord, { exact: true })).toBeVisible();
-    await expect(page.locator('text=Success! 🎉')).toBeHidden();
+    await answerInput.fill(word);
+    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect(page.getByTestId('quiz-result')).toHaveAttribute('data-result', 'SUCCESS');
 
-    // Verify it switched to the next word
-    await expect(cardContent).toContainText(`for ${nextWord} in en`);
+    await expect(page.getByTestId('quiz-definition')).toContainText(`for ${nextWord} in en`);
     await expect(answerInput).toBeEmpty();
-    await expect(submitBtn).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeDisabled();
   });
 
-  test('should show variants and handle correct/incorrect clicks', async ({ page }) => {
-    // Add words so we have variants
-    await addWordsAndAwaitDefinitions(page, ['apple', 'banana', 'cherry']);
-
-    await page.locator('nav').getByText('Quiz').click();
-    await expect(async () => {
-      const heading = page.getByRole('heading', { name: 'Quiz' });
-      if (await heading.isVisible()) return;
-      const startBtn = page.locator('button:has-text("Start Quiz")');
-      if (await startBtn.isVisible()) {
-        await startBtn.click();
-      }
-      await expect(heading).toBeVisible({ timeout: 3000 });
-    }).toPass({ timeout: 20000 });
-
-    const cardContent = page.locator('.MuiCardContent-root').first();
-    await expect(cardContent).toContainText('[Mock] Definition');
-
-    const initialDefText = await cardContent.innerText();
-
-    // Determine the current word from the mock definition text
-    let currentWord = '';
+  test('answers with variants: a wrong pick, then the right one', async ({ page }) => {
     const words = ['apple', 'banana', 'cherry'];
-    for (const w of words) {
-        if (initialDefText.includes(`for ${w} in en`)) {
-            currentWord = w;
-            break;
-        }
-    }
+    await addWordsAndAwaitDefinitions(page, words);
+    await openQuiz(page);
 
-    expect(currentWord).not.toBe('');
+    const word = await currentQuizWord(page, words);
+    await page.getByRole('button', { name: 'Show variants' }).click();
 
-    // Click 'Show variants'
-    await page.click('button:has-text("Show variants")');
+    const variants = page.getByTestId('quiz-variant');
+    await expect(variants).toHaveCount(words.length);
+    await expect(variants).toHaveText(expect.arrayContaining(words) as unknown as string[]);
 
-    // Check variants appear
-    await expect(page.locator('text=Choose an answer')).toBeVisible();
+    const wrong = words.find((candidate) => candidate !== word) as string;
+    await variants.filter({ hasText: new RegExp(`^${wrong}$`) }).click();
+    await expect(page.getByTestId('quiz-result')).toHaveAttribute('data-result', 'INCORRECT');
 
+    await variants.filter({ hasText: new RegExp(`^${word}$`) }).click();
+    await expect(page.getByTestId('quiz-result')).toHaveAttribute('data-result', 'SUCCESS');
 
-    // Check there are variant buttons
-    const variantButtons = page.locator('.MuiButton-colorSecondary');
-
-    // There should be 3 variants total since we added 3 words
-    await expect(variantButtons).toHaveCount(3);
-
-    const correctVariantBtn = variantButtons.filter({ hasText: currentWord });
-    const answerInput = page.getByLabel(/Your answer/i);
-    const submitBtn = page.locator('button[type="submit"]');
-
-    // Click an incorrect variant
-    const totalVariants = await variantButtons.count();
-    let incorrectVariantIdx = 0;
-    for (let i = 0; i < totalVariants; i++) {
-        const text = await variantButtons.nth(i).innerText();
-        if (text.toLowerCase() !== currentWord.toLowerCase()) {
-            incorrectVariantIdx = i;
-            break;
-        }
-    }
-
-    await variantButtons.nth(incorrectVariantIdx).click();
-
-    // Incorrect answer shows Incorrect message
-    await expect(page.locator('text=Incorrect 😢')).toBeVisible();
-
-    // Now click the correct variant
-    await correctVariantBtn.click();
-    await expect(page.locator('text=Success! 🎉')).toBeVisible();
-
-    // Wait for auto-advance to next card (2000ms delay in component)
-    await expect(cardContent).not.toContainText(`for ${currentWord} in en`);
-    await expect(answerInput).toBeEmpty();
-    await expect(submitBtn).toBeDisabled();
+    await expect(page.getByTestId('quiz-definition')).not.toContainText(`for ${word} in en`);
+    await expect(page.getByLabel(/Your answer/i)).toBeEmpty();
   });
-
 });

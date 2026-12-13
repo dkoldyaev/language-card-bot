@@ -11,7 +11,7 @@
     "test": "npm run test:ts && npm run test:unit && npm run test:e2e",
     "test:e2e": "playwright test",
     "test:e2e:watch": "playwright test --watch",
-    "test:ts": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
+    "test:ts": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc -p tsconfig.e2e.json",
     "test:unit": "vitest run --fileParallelism false",
     "test:unit:watch": "vitest"
   },

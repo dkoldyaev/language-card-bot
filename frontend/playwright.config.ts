@@ -47,6 +47,14 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: /mobile\.spec\.ts/,
+    },
+    {
+      // Only what differs on a phone: bottom navigation and the start screen. Chromium is enough;
+      // other engines join when they are part of the supported product.
+      name: 'mobile-chromium',
+      use: { ...devices['Pixel 5'] },
+      testMatch: /mobile\.spec\.ts/,
     },
 
     // {

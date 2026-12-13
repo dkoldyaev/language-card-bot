@@ -1,4 +1,6 @@
-import { Page, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { type Page, expect } from '@playwright/test';
 
 export interface FirstDictionary {
   name: string;
@@ -6,49 +8,66 @@ export interface FirstDictionary {
   baseLanguage: string;
 }
 
-async function fillCreateDictionaryDialog(page: Page, dictionary: FirstDictionary) {
-  const createDialog = page.getByRole('dialog', { name: 'Create New Dictionary' });
-  await expect(createDialog).toBeVisible();
+/** The session token the app keeps in its persisted store. */
+async function storedToken(page: Page): Promise<string> {
+  let token: string | null = null;
+  await expect
+    .poll(async () => {
+      token = await page.evaluate(() => {
+        const raw = localStorage.getItem('english-card-bot-storage');
+        return raw ? (JSON.parse(raw)?.state?.token ?? null) : null;
+      });
+      return token;
+    })
+    .not.toBeNull();
+  return token as unknown as string;
+}
 
-  await createDialog.getByLabel('Language to Learn (Target)').click();
-  await page.locator(`li[data-value="${dictionary.targetLanguage}"]`).click();
-  await createDialog.getByLabel('Explanations / Native Language').click();
-  await page.locator(`li[data-value="${dictionary.baseLanguage}"]`).click();
-  await createDialog.getByLabel('Dictionary Name (optional)').fill(dictionary.name);
-  await createDialog.locator('[data-testid="create-dictionary-dialog-submit"]').click();
-  await expect(createDialog).toBeHidden();
+export async function api(page: Page) {
+  const headers = { Authorization: `Bearer ${await storedToken(page)}` };
+  return {
+    get: (path: string) => page.request.get(`/api/v1${path}`, { headers }),
+    post: (path: string, data: unknown) => page.request.post(`/api/v1${path}`, { headers, data }),
+    patch: (path: string, data: unknown) => page.request.patch(`/api/v1${path}`, { headers, data }),
+  };
+}
+
+/**
+ * A new user starts with one ready dictionary; tests that need particular languages or a
+ * name set them on it (setup through the API, not the behaviour under test).
+ */
+export async function configureOnlyDictionary(page: Page, dictionary: FirstDictionary) {
+  const client = await api(page);
+  let dictionaries: Array<{ id: number }> = [];
+  await expect
+    .poll(async () => {
+      dictionaries = (await (await client.get('/dictionaries')).json()).dictionaries ?? [];
+      return dictionaries.length;
+    })
+    .toBe(1);
+  const response = await client.patch(`/dictionaries/${dictionaries[0].id}`, dictionary);
+  expect(response.ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
 }
 
 export async function register(page: Page, username: string, firstDictionary: FirstDictionary) {
   await page.goto('/en/register');
-  await expect(page.locator('button:has-text("Create account")')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
   await page.getByLabel(/Username|Login/i).fill(username);
 
-  await page.click('button:has-text("Create account")');
+  await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL('/en');
-  await fillCreateDictionaryDialog(page, firstDictionary);
+  await expect(page.getByRole('heading', { name: `Welcome, ${username}.` })).toBeVisible();
+  await configureOnlyDictionary(page, firstDictionary);
 }
 
 export async function login(page: Page, username: string) {
-  if (await page.getByRole('button', { name: 'Sign out' }).isVisible().catch(() => false)) {
-    return;
-  }
-
   await page.goto('/en/login');
   await page.getByLabel(/Username|Login/i).fill(username);
-  await page.click('button:has-text("Log in")');
+  await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page).toHaveURL('/en');
-
-  // Wait for the dashboard stats API call to complete so dictionaries are populated in the store
-  await page.waitForResponse(response => response.url().includes('/stats') && response.status() === 200, { timeout: 10000 }).catch(() => {});
-
-}
-
-export async function createDictionary(page: Page, dictionary: FirstDictionary) {
-  await page.locator('nav').getByText('Dictionary').click();
-  await page.getByRole('button', { name: 'New Dictionary' }).click();
-  await fillCreateDictionaryDialog(page, dictionary);
-  await expect(page.getByRole('heading', { name: dictionary.name, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `Welcome, ${username}.` })).toBeVisible();
 }
 
 export async function addWordsToDictionary(page: Page, words: string[]) {
@@ -66,6 +85,13 @@ export async function addWordsToDictionary(page: Page, words: string[]) {
   await expect(wordsInput).toHaveValue('');
 }
 
+export const wordCard = (page: Page, word: string) =>
+  page.getByTestId('word-card').and(page.locator(`[data-word="${word}"]`));
+
+/**
+ * Adds words and waits until their definitions (and optionally translations) arrive in the open
+ * page. No reload: the updates have to come through Mercure, exactly as for a real user.
+ */
 export async function addWordsAndAwaitDefinitions(
   page: Page,
   words: string[],
@@ -84,21 +110,9 @@ export async function addWordsAndAwaitDefinitions(
   await addWordsToDictionary(page, words);
 
   for (const word of words) {
-    const accordion = page.locator('.MuiAccordion-root').filter({ hasText: word });
-    await expect(accordion).toBeVisible();
-
-    const summary = accordion.locator('.MuiAccordionSummary-root');
-    await expect(async () => {
-      const isExpanded = await summary.getAttribute('aria-expanded') === 'true';
-      if (!isExpanded) {
-        await summary.click();
-      }
-      await expect(accordion.locator('[aria-label="Edit definition"]').first()).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 20000 });
-
-    if (await summary.getAttribute('aria-expanded') === 'true') {
-      await summary.click();
-    }
+    const card = wordCard(page, word);
+    await expect(card).toBeVisible();
+    await expect(card).not.toHaveAttribute('data-definitions', '0', { timeout: 30000 });
   }
 
   if (waitForTranslations) {
@@ -114,12 +128,31 @@ export async function addWordsAndAwaitDefinitions(
   }
 }
 
-export async function setupSettings(page: Page, baseLang = 'en', targetLang = 'ru') {
-  // Select base language
-  await page.getByLabel(/Native/i).click();
-  await page.locator(`li[data-value="${baseLang}"]`).click();
+/** Opens the quiz of the active dictionary; it starts by itself once there are cards. */
+export async function openQuiz(page: Page) {
+  await page.locator('nav').getByText('Quiz').click();
+  await expect(page).toHaveURL(/\/en\/quiz\/\d+$/);
+  await expect(page.getByTestId('quiz-definition')).toContainText('[Mock] Definition');
+}
 
-  // Select target language
-  await page.getByLabel(/Learned|Target/i).click();
-  await page.locator(`li[data-value="${targetLang}"]`).click();
+/** The mock definer writes "... for <word> in <language>", which tells which card is shown. */
+export async function currentQuizWord(page: Page, words: string[]): Promise<string> {
+  const text = await page.getByTestId('quiz-definition').innerText();
+  const word = words.find((candidate) => text.includes(`for ${candidate} in `));
+  expect(word, `the card "${text}" should belong to one of ${words.join(', ')}`).toBeDefined();
+  return word as string;
+}
+
+
+/**
+ * Turns on an opt-in feature for the signed-in user with the operators' CLI (the same path an
+ * administrator uses), then reloads so the app picks it up. Needs DATABASE_URL of the test stack.
+ */
+export async function enableFeature(page: Page, feature: 'multiple-dictionaries' | 'card-images') {
+  const me = await (await (await api(page)).get('/auth/me')).json();
+  execFileSync(process.execPath, ['run-script.js', 'manage-users', 'feature-enable', String(me.user.id), feature], {
+    cwd: path.resolve(import.meta.dirname, '../../base'),
+    stdio: 'pipe',
+  });
+  await page.reload();
 }

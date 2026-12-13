@@ -1,267 +1,192 @@
-import { test, expect } from '@playwright/test';
-import { register, login, addWordsToDictionary, addWordsAndAwaitDefinitions } from './helpers';
+import { expect, type Page, test } from '@playwright/test';
+import { addWordsAndAwaitDefinitions, addWordsToDictionary, enableFeature, register, wordCard } from './helpers';
 
-test.describe('Dictionary Operations', () => {
+const openDictionary = async (page: Page, name: string) => {
+  await page.locator('nav').getByText('Dictionary').click();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+};
+
+const expand = async (page: Page, word: string) => {
+  const card = wordCard(page, word);
+  await card.getByTestId('word-card-summary').click();
+  await expect(card.getByTestId('word-card-summary')).toHaveAttribute('aria-expanded', 'true');
+  return card;
+};
+
+async function createSecondDictionary(page: Page, name: string) {
+  await page.getByRole('button', { name: 'New Dictionary' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create New Dictionary' });
+  await dialog.getByLabel('Language to Learn (Target)').click();
+  await page.getByRole('option', { name: 'Spanish (ES)' }).click();
+  await dialog.getByLabel('Explanations / Native Language').click();
+  await page.getByRole('option', { name: 'English (EN)' }).click();
+  await dialog.getByLabel('Dictionary Name (optional)').fill(name);
+  await dialog.getByTestId('create-dictionary-dialog-submit').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+}
+
+test.describe('Dictionary', () => {
   test.beforeEach(async ({ page }, testInfo) => {
-    page.on('console', msg => {
-      if (msg.type() === 'error') {
-        console.log(`[PAGE ERROR LOG]: ${msg.text()}`);
-      }
+    page.on('pageerror', (error) => console.log(`[PAGE ERROR]: ${error.message}`));
+    await register(page, `testuser_dict_${Date.now()}_${testInfo.workerIndex}`, {
+      name: 'Vocabulary Deck',
+      targetLanguage: 'en',
+      baseLanguage: 'ru',
     });
-    page.on('pageerror', error => console.log(`[PAGE ERROR]: ${error.message}`));
-
-    const username = `testuser_dict_${Date.now()}_${testInfo.workerIndex}`;
-    await register(page, username, { name: 'Vocabulary Deck', targetLanguage: 'en', baseLanguage: 'ru' });
-    await login(page, username);
   });
 
-  test('should navigate to Dictionary, add words, and verify them', async ({ page }) => {
+  test('added words get definitions and translations live, and edits are kept', async ({ page }) => {
     test.setTimeout(90000);
-    // 1. Add words using the helper function
-    const wordsToAdd = ['apple', 'banana'];
-    await addWordsAndAwaitDefinitions(page, wordsToAdd, { waitForTranslations: true });
+    await addWordsAndAwaitDefinitions(page, ['apple'], { waitForTranslations: true });
+    await openDictionary(page, 'Vocabulary Deck');
 
-    // 2. Go to Dictionary page
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
+    const card = await expand(page, 'apple');
+    await expect(card).toContainText('2 definition(s)');
+    await expect(card).toContainText('[Mock] Definition 1 for apple in en');
+    await expect(card).toContainText('[Mock] Definition 2 for apple in en');
+    await expect(card.getByText(/^Translation: /).first()).toBeVisible();
 
-    // 3. Verify that the added words are displayed in the list and have correct definitions
-    for (const word of wordsToAdd) {
-      const wordAccordion = page.locator('.MuiAccordion-root').filter({ hasText: word });
-      await expect(wordAccordion).toBeVisible();
-      
-      // Ensure that the accordion shows "2 definition(s)" to avoid expanding prematurely
-      await expect(wordAccordion).toContainText('2 definition(s)');
+    await card.getByRole('button', { name: 'Edit definition' }).first().click();
+    await card.getByRole('textbox').fill('Edited definition for apple');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(card).toContainText('1. Edited definition for apple');
 
-      // Expand the accordion to see definitions
-      await wordAccordion.locator('.MuiAccordionSummary-root').click();
-      
-      // Verify mock definitions are present
-      await expect(wordAccordion.locator(`text=[Mock] Definition 1 for ${word} in en`).first()).toBeVisible();
-      await expect(wordAccordion.locator(`text=[Mock] Definition 2 for ${word} in en`).first()).toBeVisible();
+    await card.getByRole('button', { name: 'Edit translation' }).first().click();
+    await card.getByRole('textbox').fill('Manually edited translation');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(card).toContainText('Translation: Manually edited translation');
 
-      // Edit Definition 1
-      await wordAccordion.locator('button[aria-label="Edit definition"]').first().click();
-      await wordAccordion.locator('input[type="text"]').fill(`Edited definition for ${word}`);
-      await wordAccordion.locator('button:has-text("Save")').click();
+    // Both edits reached the server: a fresh load shows them.
+    await page.reload();
+    const reloaded = await expand(page, 'apple');
+    await expect(reloaded).toContainText('1. Edited definition for apple');
+    await expect(reloaded).toContainText('Translation: Manually edited translation');
 
-      // Wait for the UI update to guarantee the PUT request has completed before we reload
-      await expect(wordAccordion.locator(`text=1. Edited definition for ${word}`)).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await reloaded.getByRole('button', { name: 'Delete definition' }).last().click();
+    await expect(reloaded).not.toContainText('[Mock] Definition 2 for apple in en');
+    await expect(reloaded).toContainText('1 definition(s)');
 
-      // Definitions are generated asynchronously, whereas translations are now
-      // added explicitly by the user. Verify the edited definition persists.
-      const updatedAccordion = page.locator('.MuiAccordion-root').filter({ hasText: word });
-      await expect(async () => {
-        await page.reload();
-        await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
-        await expect(updatedAccordion).toBeVisible();
-        await updatedAccordion.locator('.MuiAccordionSummary-root').click();
-        
-        await expect(updatedAccordion.locator(`text=1. Edited definition for ${word}`)).toBeVisible();
-      }).toPass({ timeout: 30000 });
-
-      // Wait for the automatic translation to appear
-      await expect(updatedAccordion.locator(`text=Translation: `).first()).toBeVisible();
-
-      // Edit the automatically generated translation
-      await updatedAccordion.locator('button[aria-label="Edit translation"]').first().click();
-      await updatedAccordion.locator('input[type="text"]').fill(`Manually edited translation for ${word}`);
-      await updatedAccordion.locator('button:has-text("Save")').click();
-
-      await expect(updatedAccordion.locator(`text=Translation: Manually edited translation for ${word}`)).toBeVisible();
-
-      // Delete the second definition
-      page.once('dialog', dialog => dialog.accept());
-      await updatedAccordion.locator('button[aria-label="Delete definition"]').last().click();
-      
-      // Wait for it to disappear
-      await expect(updatedAccordion.locator(`text=[Mock] Definition 2 for ${word} in en`).first()).not.toBeVisible();
-      
-      // Verify the accordion shows 1 definition remaining
-      await expect(updatedAccordion).toContainText('1 definition(s)');
-
-      // Delete the word itself
-      page.once('dialog', dialog => dialog.accept());
-      await updatedAccordion.locator(`[aria-label="Delete ${word}"]`).click();
-
-      // Verify the word disappears
-      await expect(updatedAccordion).not.toBeVisible();
-    }
-
-    // After deleting all words, the dictionary should be empty
-    await expect(page.locator('text=Your dictionary is empty.')).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await reloaded.getByRole('button', { name: 'Delete apple' }).click();
+    await expect(wordCard(page, 'apple')).toHaveCount(0);
+    await expect(page.getByText('Your dictionary is empty.')).toBeVisible();
   });
 
-  test('should switch dictionaries in Dictionary page without altering active learning language', async ({ page }) => {
-    test.setTimeout(60000);
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
+  test('a word already in the dictionary is reported, not added twice', async ({ page }) => {
+    await addWordsToDictionary(page, ['apple']);
+    await expect(wordCard(page, 'apple')).toBeVisible();
 
-    // Top-right selector represents the active learning language
-    const headerSelector = page.locator('[data-testid="dictionary-selector-button"]');
-    await expect(headerSelector).toBeVisible();
-    const activeDictionaryLabel = await headerSelector.textContent();
-    expect(activeDictionaryLabel).toContain('EN → RU');
+    const input = page.getByRole('textbox', { name: 'Words to add' });
+    await input.fill('apple');
+    await page.getByRole('button', { name: 'Submit Words' }).click();
 
-    // Verify initial dictionary has ACTIVE badge in the in-page switcher
-    const pageSwitcher = page.locator('[data-testid="dictionary-page-switcher"]');
-    await expect(pageSwitcher.locator('text=ACTIVE')).toBeVisible();
-
-    // Create a new dictionary
-    await page.click('button:has-text("New Dictionary")');
-    await expect(page.locator('h2:has-text("Create New Dictionary")')).toBeVisible();
-
-    await page.getByLabel(/Language to Learn|Target/i).click();
-    await page.locator('li[data-value="es"]').click();
-    await page.fill('input[name="name"], input[placeholder*="Spanish"], input[type="text"]:visible >> nth=0', 'Spanish Vocab');
-    await page.click('button:has-text("Create Dictionary")');
-
-    // Both dictionaries should be visible in page switcher, and Spanish Vocab is selected
-    const spanishTab = pageSwitcher.locator('button:has-text("Spanish Vocab")');
-    await expect(spanishTab).toBeVisible();
-
-    // CRITICAL: Top-right corner selector must NOT change (active learning language is preserved)
-    await expect(headerSelector).toHaveText(activeDictionaryLabel!);
-    await expect(headerSelector).not.toContainText('Spanish');
-
-    // Initial dictionary still has the ACTIVE badge in page switcher
-    await expect(pageSwitcher.locator('text=ACTIVE')).toBeVisible();
-
-    // The header for AddWordForm indicates Spanish Vocab
-    await expect(page.locator('text=Add words to Spanish Vocab')).toBeVisible();
-
-    // Add a word to Spanish Vocab
-    await page.fill('textarea', 'hola');
-    await page.click('button:has-text("Submit Words")');
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'hola' })).toBeVisible();
-
-    // Switch back to the first dictionary explicitly. The ACTIVE badge follows the
-    // currently selected deck, so it cannot identify a stable target.
-    await pageSwitcher.locator('[data-testid^="dict-tab-"]').filter({ hasText: 'Vocabulary Deck' }).click();
-
-    // In the first dictionary, "hola" should NOT be present
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'hola' })).not.toBeVisible();
-
-    // CRITICAL: Top-right corner selector still unchanged
-    await expect(headerSelector).toHaveText(activeDictionaryLabel!);
-    await expect(headerSelector).not.toContainText('Spanish');
+    await expect(page.getByTestId('add-words-feedback')).toHaveText(/already in your dictionary/);
+    await expect(wordCard(page, 'apple')).toHaveCount(1);
   });
 
-  test('should only select visible words when filtering with search and clicking All', async ({ page }) => {
-    test.setTimeout(60000);
-    const wordsToAdd = ['apple', 'apricot', 'banana'];
-    await addWordsToDictionary(page, wordsToAdd);
+  test('selecting all while filtering selects only the visible words', async ({ page }) => {
+    await addWordsToDictionary(page, ['apple', 'apricot', 'banana']);
+    for (const word of ['apple', 'apricot', 'banana']) await expect(wordCard(page, word)).toBeVisible();
 
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
+    const search = page.getByPlaceholder('Search words...');
+    await search.fill('ap');
+    await expect(wordCard(page, 'banana')).toBeHidden();
 
-    // Verify all 3 words are visible initially
-    for (const word of wordsToAdd) {
-      await expect(page.locator('.MuiAccordion-root').filter({ hasText: word })).toBeVisible();
-    }
-
-    // Filter by "ap"
-    const searchInput = page.getByPlaceholder('Search words...');
-    await searchInput.fill('ap');
-
-    // Only apple and apricot should be visible
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'apple' })).toBeVisible();
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'apricot' })).toBeVisible();
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'banana' })).not.toBeVisible();
-
-    // Click "All" checkbox
-    await page.locator('label:has-text("All")').click();
-
-    // Only the 2 visible words should be selected
-    const deleteButton = page.locator('button:has-text("Delete (2)")');
+    await page.getByLabel('All').check();
+    const deleteButton = page.getByRole('button', { name: 'Delete (2)' });
     await expect(deleteButton).toBeVisible();
 
-    // Clear the filter
-    await searchInput.clear();
-
-    // Banana reappears, but selection count should still be 2
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'banana' })).toBeVisible();
+    await search.clear();
+    await expect(wordCard(page, 'banana')).toBeVisible();
     await expect(deleteButton).toBeVisible();
 
-    // Bulk delete the selected 2 words
-    page.once('dialog', dialog => dialog.accept());
+    page.once('dialog', (dialog) => dialog.accept());
     await deleteButton.click();
 
-    // Verify apple and apricot were deleted, but banana remains
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'apple' })).not.toBeVisible();
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'apricot' })).not.toBeVisible();
-    await expect(page.locator('.MuiAccordion-root').filter({ hasText: 'banana' })).toBeVisible();
+    await expect(wordCard(page, 'apple')).toHaveCount(0);
+    await expect(wordCard(page, 'apricot')).toHaveCount(0);
+    await expect(wordCard(page, 'banana')).toBeVisible();
   });
 
-  test('should allow editing dictionary name with pencil icon and contenteditable', async ({ page }) => {
-    test.setTimeout(60000);
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
+  test('renames the dictionary in place', async ({ page }) => {
+    await openDictionary(page, 'Vocabulary Deck');
+    const heading = page.getByRole('heading', { level: 1 });
 
-    const heading = page.locator('h1');
-
-    // Pencil button is visible
-    const editBtn = page.locator('[data-testid="edit-dictionary-title-btn"]');
-    await expect(editBtn).toBeVisible();
-    await editBtn.click();
-
-    // Heading is now contenteditable
+    await page.getByTestId('edit-dictionary-title-btn').click();
     await expect(heading).toHaveAttribute('contenteditable', 'true');
-    const saveBtn = page.locator('[data-testid="save-dictionary-title-btn"]');
-    const cancelBtn = page.locator('[data-testid="cancel-dictionary-title-btn"]');
-    await expect(saveBtn).toBeVisible();
-    await expect(cancelBtn).toBeVisible();
-
-    // Fill new name and save
-    const newName = 'Renamed Deck';
-    await expect(heading).toHaveAttribute('contenteditable', 'true');
-    await heading.fill(newName);
+    await heading.fill('Renamed Deck');
     await heading.press('Enter');
 
-    // Heading updated and no longer editable
-    await expect(heading).toHaveText(newName);
+    await expect(heading).toHaveText('Renamed Deck');
     await expect(heading).not.toHaveAttribute('contenteditable', 'true');
-
-    // In-page switcher tab also reflects the new name
-    const pageSwitcher = page.locator('[data-testid="dictionary-page-switcher"]');
-    await expect(pageSwitcher.locator(`button:has-text("${newName}")`)).toBeVisible();
-
-    // Reload page to verify persistence
     await page.reload();
-    await expect(page.locator('h1')).toHaveText(newName);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed Deck');
   });
 
-  test('keeps a valid active dictionary after reload and deleting the active deck', async ({ page }) => {
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
-    await page.click('button:has-text("New Dictionary")');
-    const createDialog = page.getByRole('dialog', { name: 'Create New Dictionary' });
-    await createDialog.getByLabel('Language to Learn (Target)').click();
-    await page.locator('li[data-value="es"]').click();
-    await createDialog.getByLabel('Explanations / Native Language').click();
-    await page.locator('li[data-value="en"]').click();
-    await createDialog.getByLabel('Dictionary Name (optional)').fill('Spanish deck');
-    await createDialog.locator('[data-testid="create-dictionary-dialog-submit"]').click();
+  test('the address names the dictionary, survives a reload and refuses unknown ids', async ({ page }) => {
+    await openDictionary(page, 'Vocabulary Deck');
+    await expect(page).toHaveURL(/\/en\/dictionary\/\d+$/);
+    const address = new URL(page.url()).pathname;
 
-    await expect(page.getByRole('heading', { name: 'Spanish deck', exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Spanish deck', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
+
+    await page.goto('/en/dictionary/999999999');
+    await expect(page).toHaveURL(address);
+
+    await page.goto('/en/dictionary/new');
+    await expect(page).toHaveURL('/en');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('without the feature a learner has exactly one dictionary', async ({ page }) => {
+    await openDictionary(page, 'Vocabulary Deck');
+    await expect(page.getByRole('button', { name: 'New Dictionary' })).toHaveCount(0);
+    await expect(page.getByTestId('dictionary-page-switcher')).toHaveCount(0);
+  });
+
+  test('with several dictionaries, browsing one does not change the one being learnt', async ({ page }) => {
+    await enableFeature(page, 'multiple-dictionaries');
+    await openDictionary(page, 'Vocabulary Deck');
+    const headerSelector = page.getByTestId('dictionary-selector-button');
+    await expect(headerSelector).toContainText('EN → RU');
+
+    await createSecondDictionary(page, 'Spanish Vocab');
+    await expect(page).toHaveURL(/\/en\/dictionary\/\d+$/);
+    await expect(headerSelector).toContainText('EN → RU');
+
+    await addWordsToDictionary(page, ['hola']);
+    await expect(wordCard(page, 'hola')).toBeVisible();
+
+    await page.getByTestId('dictionary-page-switcher').locator('[data-testid^="dict-tab-"]').filter({ hasText: 'Vocabulary Deck' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
+    await expect(wordCard(page, 'hola')).toHaveCount(0);
+    await expect(headerSelector).toContainText('EN → RU');
+  });
+
+  test('deleting the open dictionary moves to another one', async ({ page }) => {
+    await enableFeature(page, 'multiple-dictionaries');
+    await openDictionary(page, 'Vocabulary Deck');
+    await createSecondDictionary(page, 'Spanish deck');
 
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Spanish deck"' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete dictionary "Spanish deck"' })).toHaveCount(0);
   });
 
-  test('returns to the dashboard after deleting the last dictionary', async ({ page }) => {
-    await page.locator('nav').getByText('Dictionary').click();
-    await expect(page.getByRole('heading', { name: 'Vocabulary Deck', exact: true })).toBeVisible();
+  test('deleting the last dictionary leaves the learner with a fresh one', async ({ page }) => {
+    await enableFeature(page, 'multiple-dictionaries');
+    await openDictionary(page, 'Vocabulary Deck');
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' }).click();
 
     await expect(page).toHaveURL('/en');
-    await expect(page.getByText('Welcome', { exact: false })).toBeVisible();
+    await expect(page.getByTestId('first-words-card')).toBeVisible();
+    await expect(page.getByTestId('first-words-targetLanguage')).not.toHaveValue('');
   });
-
 });
