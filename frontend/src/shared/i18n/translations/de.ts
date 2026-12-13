@@ -69,9 +69,7 @@ const de = {
   'dashboard.welcomeUser': 'Willkommen, {{name}}. Lass uns Vokabeln vertiefen.',
   'dashboard.welcomeGuest': 'Willkommen. Lass uns Vokabeln vertiefen.',
   'dashboard.desc': 'Dein persönliches Wörterbuch. Füge neue Wörter hinzu oder wähle fertige Sets.',
-  'dashboard.readyOverline': 'Bereit, wenn du es bist',
   'dashboard.readyTitle': 'Zeit zum Wiederholen',
-  'dashboard.readyEmptyDesc': 'Füge deinem Wörterbuch Wörter hinzu, um mit dem Üben zu beginnen.',
   'dashboard.readyDesc': 'Starte ein Quiz, um Wörter aus deinem Wörterbuch zu wiederholen.',
   'dashboard.startQuizBtn': 'Quiz starten',
   'dashboard.yourDeck': 'Dein Deck',
@@ -86,9 +84,6 @@ const de = {
   'dashboard.quickAddTitle': 'Schnelles Hinzufügen',
   'dashboard.quickAddPlaceholder': 'Neues Wort eingeben...',
   'dashboard.quickAddBtn': 'Wort hinzufügen',
-  'dashboard.quickAddAuthNotice': 'Melde dich an, um eigene Wörter hinzuzufügen',
-  'dashboard.quickAddSuccess': 'Wort "{{word}}" zur Definition vorgemerkt!',
-
   // Dictionary Page
   'dictionary.overline': 'Vokabeldeck',
   'dictionary.defaultTitle': 'Wörterbuch',
@@ -118,8 +113,6 @@ const de = {
   'dictionary.helperText': 'Wir erstellen für jede Zeile eine Karteikarte.',
   'dictionary.submitWordsBtn': 'Wörter absenden',
   'dictionary.submittingBtn': 'Wird gesendet...',
-  'dictionary.addWordsAuthNotice': 'Melde dich an, um neue Wörter zu deinem Wörterbuch hinzuzufügen',
-
   // Word List
   'dictionary.yourWords': 'Deine Wörter',
   'dictionary.searchPlaceholder': 'Wörter durchsuchen...',
@@ -290,25 +283,12 @@ const de = {
   'theme.system': 'System',
 
   // Guest Mode
-  'guest.onboardingTitle': 'Willkommen bei CardBot',
-  'guest.onboardingSubtitle': 'Richte dein erstes Wörterbuch ein, um direkt mit dem Üben zu beginnen',
-  'guest.stepLanguages': '1. Sprachen auswählen',
-  'guest.stepPresets': '2. Start-Deck wählen',
-  'guest.loginOrRegisterBtn': 'Anmelden / Registrieren',
-  'guest.selectPresetDesc': 'Wähle ein Start-Deck, um sofort mit kuratiertem Wortschatz zu lernen',
-  'guest.startEmpty': 'Mit leerem Wörterbuch beginnen',
-  'guest.emptyNotAllowed': 'Registrierung erforderlich, um eigene Wörter ohne Preset hinzuzufügen',
-  'guest.startLearning': 'Lernen starten',
-  'guest.bannerText': 'Du lernst derzeit im Gastmodus. Daten werden nur in diesem Browser gespeichert.',
+  'guest.bannerText': 'Deine Wörter sind für diesen Browser gespeichert. Melde dich an, um sie auf jedem Gerät zu haben.',
   'guest.bannerAction': 'Anmelden / Fortschritt speichern',
   'guest.badge': 'Gastmodus',
-  'guest.mergeTitle': 'Fortschritt speichern',
-  'guest.mergeDesc': 'Dein Konto enthält bereits Daten. Möchtest du deinen Gast-Wortschatz und Quiz-Fortschritt mit deinem Konto zusammenführen?',
   'guest.mergeConfirm': 'In Konto zusammenführen',
   'guest.mergeDiscard': 'Nur Kontodaten behalten',
   'guest.continueWithoutAuth': 'Als Gast fortfahren',
-  'guest.noPresetsFound': 'Keine Presets für die ausgewählte Sprache gefunden',
-
   // Guideline Tour
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
@@ -322,10 +302,6 @@ const de = {
   'dashboard.learningCount': '{{count}} learning',
   'dashboard.newCount': '{{count}} new',
   'dashboard.accuracyTitle': 'Accuracy',
-  'dashboard.onboardingTitle': 'Get started in 3 simple steps',
-  'dashboard.step1': 'Deck ready: {{name}}',
-  'dashboard.step2': 'Add your first 3–5 words or pick a pack below',
-  'dashboard.step3': 'Test your memory with recall practice',
   'dashboard.starterPacksTitle': 'Starter Packs (1-Click Add)',
   'dashboard.readyHeroTitle': 'Your deck is primed for review',
   'dashboard.readyHeroDesc': 'You have {{count}} words waiting. Practice now to make them stick.',

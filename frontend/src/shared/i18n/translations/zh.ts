@@ -69,9 +69,7 @@ const zh = {
   'dashboard.welcomeUser': '欢迎，{{name}}。让我们牢记这些单词。',
   'dashboard.welcomeGuest': '欢迎。让我们牢记这些单词。',
   'dashboard.desc': '您的个人字典。添加新单词或选择现成的词汇表。',
-  'dashboard.readyOverline': '随时可以开始',
   'dashboard.readyTitle': '是时候复习单词了',
-  'dashboard.readyEmptyDesc': '将单词添加到您的字典中以开始练习。',
   'dashboard.readyDesc': '开始测验以复习您字典中的单词。',
   'dashboard.startQuizBtn': '开始测验',
   'dashboard.yourDeck': '您的卡组',
@@ -86,9 +84,6 @@ const zh = {
   'dashboard.quickAddTitle': '快速添加',
   'dashboard.quickAddPlaceholder': '输入新单词...',
   'dashboard.quickAddBtn': '添加单词',
-  'dashboard.quickAddAuthNotice': '登录以添加自定义单词',
-  'dashboard.quickAddSuccess': '单词 "{{word}}" 已加入队列！',
-
   // Dictionary Page
   'dictionary.overline': '词汇卡组',
   'dictionary.defaultTitle': '词典',
@@ -118,8 +113,6 @@ const zh = {
   'dictionary.helperText': '我们将为每一行创建一张卡片。',
   'dictionary.submitWordsBtn': '提交单词',
   'dictionary.submittingBtn': '提交中...',
-  'dictionary.addWordsAuthNotice': '登录以向词典添加新单词',
-
   // Word List
   'dictionary.yourWords': '您的单词',
   'dictionary.searchPlaceholder': '搜索单词...',
@@ -289,25 +282,12 @@ const zh = {
   'theme.system': '跟随系统',
 
   // Guest Mode
-  'guest.onboardingTitle': '欢迎来到 CardBot',
-  'guest.onboardingSubtitle': '设置你的第一个词典，立即开始练习',
-  'guest.stepLanguages': '1. 选择语言',
-  'guest.stepPresets': '2. 选择入门卡组',
-  'guest.loginOrRegisterBtn': '登录 / 注册',
-  'guest.selectPresetDesc': '选择精选入门卡组，快速开始词汇学习',
-  'guest.startEmpty': '从空词典开始',
-  'guest.emptyNotAllowed': '未选择预设时添加自定义单词需要先注册',
-  'guest.startLearning': '开始学习',
-  'guest.bannerText': '你当前处于访客模式。数据仅保存在此浏览器中。',
+  'guest.bannerText': '你的单词已为此浏览器保存。登录后可在任何设备上使用。',
   'guest.bannerAction': '登录 / 保存进度',
   'guest.badge': '访客模式',
-  'guest.mergeTitle': '保存你的进度',
-  'guest.mergeDesc': '你的账户中已有数据。是否将访客模式下的词汇和测验进度合并到账户中？',
   'guest.mergeConfirm': '合并到账户',
   'guest.mergeDiscard': '仅保留账户数据',
   'guest.continueWithoutAuth': '以访客身份继续',
-  'guest.noPresetsFound': '未找到所选语言的预设卡组',
-
   // Guideline Tour
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
@@ -321,10 +301,6 @@ const zh = {
   'dashboard.learningCount': '{{count}} learning',
   'dashboard.newCount': '{{count}} new',
   'dashboard.accuracyTitle': 'Accuracy',
-  'dashboard.onboardingTitle': 'Get started in 3 simple steps',
-  'dashboard.step1': 'Deck ready: {{name}}',
-  'dashboard.step2': 'Add your first 3–5 words or pick a pack below',
-  'dashboard.step3': 'Test your memory with recall practice',
   'dashboard.starterPacksTitle': 'Starter Packs (1-Click Add)',
   'dashboard.readyHeroTitle': 'Your deck is primed for review',
   'dashboard.readyHeroDesc': 'You have {{count}} words waiting. Practice now to make them stick.',

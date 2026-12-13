@@ -69,9 +69,7 @@ const es = {
   'dashboard.welcomeUser': 'Bienvenido, {{name}}. Hagamos que las palabras perduren.',
   'dashboard.welcomeGuest': 'Bienvenido. Hagamos que las palabras perduren.',
   'dashboard.desc': 'Tu diccionario personal. Añade palabras nuevas o elige conjuntos listos para usar.',
-  'dashboard.readyOverline': 'Listo cuando tú lo estés',
   'dashboard.readyTitle': 'Hora de repasar palabras',
-  'dashboard.readyEmptyDesc': 'Añade palabras a tu diccionario para empezar a practicar.',
   'dashboard.readyDesc': 'Empieza un quiz para repasar palabras de tu diccionario.',
   'dashboard.startQuizBtn': 'Comenzar cuestionario',
   'dashboard.yourDeck': 'Tu mazo',
@@ -86,9 +84,6 @@ const es = {
   'dashboard.quickAddTitle': 'Añadido rápido',
   'dashboard.quickAddPlaceholder': 'Escribe una nueva palabra...',
   'dashboard.quickAddBtn': 'Añadir palabra',
-  'dashboard.quickAddAuthNotice': 'Inicia sesión para añadir tus propias palabras',
-  'dashboard.quickAddSuccess': '¡Palabra "{{word}}" en cola para definición!',
-
   // Dictionary Page
   'dictionary.overline': 'Mazo de vocabulario',
   'dictionary.defaultTitle': 'Diccionario',
@@ -118,8 +113,6 @@ const es = {
   'dictionary.helperText': 'Crearemos una tarjeta por cada línea.',
   'dictionary.submitWordsBtn': 'Enviar palabras',
   'dictionary.submittingBtn': 'Enviando...',
-  'dictionary.addWordsAuthNotice': 'Inicia sesión para añadir nuevas palabras a tu diccionario',
-
   // Word List
   'dictionary.yourWords': 'Tus palabras',
   'dictionary.searchPlaceholder': 'Buscar palabras...',
@@ -290,25 +283,12 @@ const es = {
   'theme.system': 'Sistema',
 
   // Guest Mode
-  'guest.onboardingTitle': 'Bienvenido a CardBot',
-  'guest.onboardingSubtitle': 'Configura tu primer diccionario para comenzar a practicar de inmediato',
-  'guest.stepLanguages': '1. Seleccionar idiomas',
-  'guest.stepPresets': '2. Elegir un mazo inicial',
-  'guest.loginOrRegisterBtn': 'Iniciar sesión / Registrarse',
-  'guest.selectPresetDesc': 'Elige un mazo inicial para comenzar a aprender con vocabulario seleccionado',
-  'guest.startEmpty': 'Empezar con diccionario vacío',
-  'guest.emptyNotAllowed': 'Se requiere registro para añadir palabras personalizadas sin un preset',
-  'guest.startLearning': 'Empezar a aprender',
-  'guest.bannerText': 'Estás practicando en modo invitado. Los datos solo se guardan en este navegador.',
+  'guest.bannerText': 'Tus palabras están guardadas para este navegador. Inicia sesión para tenerlas en cualquier dispositivo.',
   'guest.bannerAction': 'Iniciar sesión / Guardar progreso',
   'guest.badge': 'Modo invitado',
-  'guest.mergeTitle': 'Guardar tu progreso',
-  'guest.mergeDesc': 'Tu cuenta ya contiene datos. ¿Deseas combinar tu vocabulario y progreso de invitado con tu cuenta?',
   'guest.mergeConfirm': 'Combinar con la cuenta',
   'guest.mergeDiscard': 'Conservar solo los datos de la cuenta',
   'guest.continueWithoutAuth': 'Continuar como invitado',
-  'guest.noPresetsFound': 'No se encontraron presets para el idioma seleccionado',
-
   // Guideline Tour
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
@@ -322,10 +302,6 @@ const es = {
   'dashboard.learningCount': '{{count}} learning',
   'dashboard.newCount': '{{count}} new',
   'dashboard.accuracyTitle': 'Accuracy',
-  'dashboard.onboardingTitle': 'Get started in 3 simple steps',
-  'dashboard.step1': 'Deck ready: {{name}}',
-  'dashboard.step2': 'Add your first 3–5 words or pick a pack below',
-  'dashboard.step3': 'Test your memory with recall practice',
   'dashboard.starterPacksTitle': 'Starter Packs (1-Click Add)',
   'dashboard.readyHeroTitle': 'Your deck is primed for review',
   'dashboard.readyHeroDesc': 'You have {{count}} words waiting. Practice now to make them stick.',

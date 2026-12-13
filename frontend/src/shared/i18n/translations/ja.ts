@@ -69,9 +69,7 @@ const ja = {
   'dashboard.welcomeUser': 'ようこそ、{{name}}さん。単語をしっかり記憶に定着させましょう。',
   'dashboard.welcomeGuest': 'ようこそ。単語をしっかり記憶に定着させましょう。',
   'dashboard.desc': 'あなた専用の辞書。新しい単語を追加したり、既製のセットを選択したりできます。',
-  'dashboard.readyOverline': 'いつでもスタート',
   'dashboard.readyTitle': '復習の時間です',
-  'dashboard.readyEmptyDesc': '練習を始めるには辞書に単語を追加してください。',
   'dashboard.readyDesc': 'クイズを始めて、辞書の単語を復習しましょう。',
   'dashboard.startQuizBtn': 'クイズを開始',
   'dashboard.yourDeck': 'あなたのデッキ',
@@ -86,9 +84,6 @@ const ja = {
   'dashboard.quickAddTitle': 'クイック追加',
   'dashboard.quickAddPlaceholder': '新しい単語を入力...',
   'dashboard.quickAddBtn': '単語を追加',
-  'dashboard.quickAddAuthNotice': '単語を追加するにはログインしてください',
-  'dashboard.quickAddSuccess': '単語「{{word}}」が追加キューに入りました！',
-
   // Dictionary Page
   'dictionary.overline': '単語デッキ',
   'dictionary.defaultTitle': '辞書',
@@ -118,8 +113,6 @@ const ja = {
   'dictionary.helperText': '1行ごとに1枚のカードが作成されます。',
   'dictionary.submitWordsBtn': '単語を登録',
   'dictionary.submittingBtn': '送信中...',
-  'dictionary.addWordsAuthNotice': '辞書に新しい単語を追加するにはログインしてください',
-
   // Word List
   'dictionary.yourWords': '登録単語',
   'dictionary.searchPlaceholder': '単語を検索...',
@@ -290,25 +283,12 @@ const ja = {
   'theme.system': 'システム設定',
 
   // Guest Mode
-  'guest.onboardingTitle': 'CardBot へようこそ',
-  'guest.onboardingSubtitle': '最初の辞書を設定して、すぐに練習を始めましょう',
-  'guest.stepLanguages': '1. 言語の選択',
-  'guest.stepPresets': '2. スターターデッキの選択',
-  'guest.loginOrRegisterBtn': 'ログイン / 新規登録',
-  'guest.selectPresetDesc': '厳選された単語セットを選んで学習を開始します',
-  'guest.startEmpty': '空の辞書で始める',
-  'guest.emptyNotAllowed': 'プリセットなしで独自の単語を追加するには登録が必要です',
-  'guest.startLearning': '学習を開始',
-  'guest.bannerText': '現在ゲストモードで利用中です。データはこのブラウザにのみ保存されます。',
+  'guest.bannerText': '単語はこのブラウザ用に保存されています。どの端末でも使うにはログインしてください。',
   'guest.bannerAction': 'ログイン / 進捗を保存',
   'guest.badge': 'ゲストモード',
-  'guest.mergeTitle': '進捗を保存',
-  'guest.mergeDesc': 'アカウントには既にデータがあります。ゲスト期間の単語とクイズの進捗をアカウントに統合しますか？',
   'guest.mergeConfirm': 'アカウントに統合する',
   'guest.mergeDiscard': 'アカウントのデータのみ保持',
   'guest.continueWithoutAuth': 'ゲストとして続ける',
-  'guest.noPresetsFound': '選択した言語のプリセットが見つかりません',
-
   // Guideline Tour
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
@@ -322,10 +302,6 @@ const ja = {
   'dashboard.learningCount': '{{count}} learning',
   'dashboard.newCount': '{{count}} new',
   'dashboard.accuracyTitle': 'Accuracy',
-  'dashboard.onboardingTitle': 'Get started in 3 simple steps',
-  'dashboard.step1': 'Deck ready: {{name}}',
-  'dashboard.step2': 'Add your first 3–5 words or pick a pack below',
-  'dashboard.step3': 'Test your memory with recall practice',
   'dashboard.starterPacksTitle': 'Starter Packs (1-Click Add)',
   'dashboard.readyHeroTitle': 'Your deck is primed for review',
   'dashboard.readyHeroDesc': 'You have {{count}} words waiting. Practice now to make them stick.',

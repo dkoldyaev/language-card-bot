@@ -69,9 +69,7 @@ const tr = {
   'dashboard.welcomeUser': 'Hoş geldiniz, {{name}}. Kelimeleri kalıcı kılalım.',
   'dashboard.welcomeGuest': 'Hoş geldiniz. Kelimeleri kalıcı kılalım.',
   'dashboard.desc': 'Kişisel sözlüğünüz. Yeni kelimeler ekleyin veya hazır setler seçin.',
-  'dashboard.readyOverline': 'Siz hazır olduğunuzda hazır',
   'dashboard.readyTitle': 'Kelimeleri tekrar etme zamanı',
-  'dashboard.readyEmptyDesc': 'Pratik yapmaya başlamak için sözlüğünüze kelime ekleyin.',
   'dashboard.readyDesc': 'Sözlüğünüzdeki kelimeleri tekrar etmek için bir teste başlayın.',
   'dashboard.startQuizBtn': 'Testi başlat',
   'dashboard.yourDeck': 'Deste durumunuz',
@@ -86,9 +84,6 @@ const tr = {
   'dashboard.quickAddTitle': 'Hızlı Ekle',
   'dashboard.quickAddPlaceholder': 'Yeni bir kelime yazın...',
   'dashboard.quickAddBtn': 'Kelime Ekle',
-  'dashboard.quickAddAuthNotice': 'Kendi kelimelerinizi eklemek için giriş yapın',
-  'dashboard.quickAddSuccess': '"{{word}}" kelimesi kuyruğa eklendi!',
-
   // Dictionary Page
   'dictionary.overline': 'Kelime Destesi',
   'dictionary.defaultTitle': 'Sözlük',
@@ -118,8 +113,6 @@ const tr = {
   'dictionary.helperText': 'Her satır için ayrı bir kart oluşturulacaktır.',
   'dictionary.submitWordsBtn': 'Kelimeleri Ekle',
   'dictionary.submittingBtn': 'Gönderiliyor...',
-  'dictionary.addWordsAuthNotice': 'Sözlüğünüze yeni kelimeler eklemek için giriş yapın',
-
   // Word List
   'dictionary.yourWords': 'Kelimeleriniz',
   'dictionary.searchPlaceholder': 'Kelime ara...',
@@ -290,25 +283,12 @@ const tr = {
   'theme.system': 'Sistem',
 
   // Guest Mode
-  'guest.onboardingTitle': 'CardBot\'a Hoş Geldiniz',
-  'guest.onboardingSubtitle': 'Hemen pratik yapmaya başlamak için ilk sözlüğünüzü oluşturun',
-  'guest.stepLanguages': '1. Dilleri seçin',
-  'guest.stepPresets': '2. Başlangıç destesi seçin',
-  'guest.loginOrRegisterBtn': 'Giriş Yap / Kayıt Ol',
-  'guest.selectPresetDesc': 'Hazırlanmış kelimelerle öğrenmeye başlamak için bir başlangıç destesi seçin',
-  'guest.startEmpty': 'Boş sözlükle başla',
-  'guest.emptyNotAllowed': 'Ön ayar olmadan özel kelimeler eklemek için kayıt gereklidir',
-  'guest.startLearning': 'Öğrenmeye Başla',
-  'guest.bannerText': 'Şu anda misafir modundasınız. Veriler yalnızca bu tarayıcıda saklanır.',
+  'guest.bannerText': 'Kelimeleriniz bu tarayıcı için kaydedildi. Her cihazda erişmek için giriş yapın.',
   'guest.bannerAction': 'Giriş Yap / İlerlemeyi Kaydet',
   'guest.badge': 'Misafir Modu',
-  'guest.mergeTitle': 'İlerlemenizi Kaydedin',
-  'guest.mergeDesc': 'Hesabınızda zaten veri var. Misafir kelimelerinizi ve test ilerlemenizi hesabınızla birleştirmek ister misiniz?',
   'guest.mergeConfirm': 'Hesapla birleştir',
   'guest.mergeDiscard': 'Yalnızca hesap verilerini koru',
   'guest.continueWithoutAuth': 'Misafir olarak devam et',
-  'guest.noPresetsFound': 'Seçilen dil için ön ayar bulunamadı',
-
   // Guideline Tour
   'dashboard.streakTitle': 'Streak',
   'dashboard.streakDays': '{{count}} day streak',
@@ -322,10 +302,6 @@ const tr = {
   'dashboard.learningCount': '{{count}} learning',
   'dashboard.newCount': '{{count}} new',
   'dashboard.accuracyTitle': 'Accuracy',
-  'dashboard.onboardingTitle': 'Get started in 3 simple steps',
-  'dashboard.step1': 'Deck ready: {{name}}',
-  'dashboard.step2': 'Add your first 3–5 words or pick a pack below',
-  'dashboard.step3': 'Test your memory with recall practice',
   'dashboard.starterPacksTitle': 'Starter Packs (1-Click Add)',
   'dashboard.readyHeroTitle': 'Your deck is primed for review',
   'dashboard.readyHeroDesc': 'You have {{count}} words waiting. Practice now to make them stick.',
