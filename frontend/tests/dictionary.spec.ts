@@ -185,10 +185,9 @@ test.describe('Dictionary', () => {
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' }).click();
 
-    // The app creates a fresh dictionary and moves the learner onto it, ready for new words.
-    await expect(page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' })).toHaveCount(0);
-    await expect(page).toHaveURL(/\/en\/dictionary\/\d+$/);
-    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Vocabulary Deck');
-    await expect(page.getByRole('heading', { name: /^Add words to / })).toBeVisible();
+    // Back to the start: the dashboard, with a fresh dictionary ready for the first words.
+    await expect(page).toHaveURL('/en');
+    await expect(page.getByTestId('first-words-card')).toBeVisible();
+    await expect(page.getByTestId('first-words-targetLanguage')).not.toHaveValue('');
   });
 });

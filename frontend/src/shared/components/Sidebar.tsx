@@ -17,9 +17,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { useState } from 'react';
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
-import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
 import useStore from '../../store/useStore';
 import { useActiveDictionaryId } from '../hooks/useActiveDictionaryId';
 import { useTranslation } from '../i18n/I18nContext';
@@ -70,20 +68,13 @@ export default function Sidebar() {
   const activeDictionaryId = useActiveDictionaryId();
   const targetDictId = activeDictionaryId ?? dictionaries[0]?.id;
 
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-
   const dictionaryPath = targetDictId ? `/${loc}/dictionary/${targetDictId}` : undefined;
   const quizPath = targetDictId ? `/${loc}/quiz/${targetDictId}` : undefined;
 
-  const handleActionClick = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setCreateDialogOpen(true);
-  };
-
   const navItems = [
     { id: 'dashboard', path: `/${loc}`, label: t('nav.dashboard'), icon: <HomeRoundedIcon /> },
-    { id: 'dictionary', path: dictionaryPath, label: t('nav.dictionary'), icon: <MenuBookRoundedIcon />, isAction: !targetDictId },
-    { id: 'quiz', path: quizPath, label: t('nav.quiz'), icon: <SchoolRoundedIcon />, isAction: !targetDictId },
+    { id: 'dictionary', path: dictionaryPath, label: t('nav.dictionary'), icon: <MenuBookRoundedIcon /> },
+    { id: 'quiz', path: quizPath, label: t('nav.quiz'), icon: <SchoolRoundedIcon /> },
   ];
 
   const isAdmin = Boolean(profile?.isAdmin || profile?.is_admin);
@@ -124,21 +115,16 @@ export default function Sidebar() {
         {currentNavItems.map((item) => {
           const isActive = item.path !== undefined && location.pathname === item.path;
           const isQuizItem = item.id === 'quiz';
-          const isDisabled = isQuizItem && !hasWords;
+          // No address until the learner's dictionary is known: it is still loading or being created.
+          const isDisabled = item.path === undefined || (isQuizItem && !hasWords);
           const button = (
             <ListItemButton
               key={item.id}
-              component={item.isAction ? 'button' : (isDisabled ? 'button' : NavLink)}
-              to={item.isAction || isDisabled ? undefined : item.path}
+              component={isDisabled ? 'button' : NavLink}
+              to={isDisabled ? undefined : item.path}
               disabled={isDisabled}
               aria-label={item.label}
               data-testid={isQuizItem ? 'nav-quiz' : undefined}
-              onClick={(e: React.MouseEvent) => {
-                if (item.isAction) {
-                  handleActionClick(e);
-                  return;
-                }
-              }}
               sx={{
                 minWidth: 62,
                 maxWidth: 86,
@@ -232,13 +218,6 @@ export default function Sidebar() {
             </Typography>
           </ListItemButton>
         )}
-        <CreateDictionaryDialog
-          open={createDialogOpen}
-          onClose={() => setCreateDialogOpen(false)}
-          onCreated={(newDict) => {
-            navigate(`/${loc}/dictionary/${newDict.id}`);
-          }}
-        />
       </Box>
     );
   }
@@ -278,19 +257,14 @@ export default function Sidebar() {
         {currentNavItems.map((item) => {
           const isActive = item.path !== undefined && location.pathname === item.path;
           const isQuizItem = item.id === 'quiz';
-          const isDisabled = isQuizItem && !hasWords;
+          // No address until the learner's dictionary is known: it is still loading or being created.
+          const isDisabled = item.path === undefined || (isQuizItem && !hasWords);
           const button = (
             <ListItemButton
               key={item.id}
-              component={item.isAction ? 'button' : (isDisabled ? 'button' : NavLink)}
-              to={item.isAction || isDisabled ? undefined : item.path}
+              component={isDisabled ? 'button' : NavLink}
+              to={isDisabled ? undefined : item.path}
               disabled={isDisabled}
-              onClick={(e: React.MouseEvent) => {
-                if (item.isAction) {
-                  handleActionClick(e);
-                  return;
-                }
-              }}
               sx={{
                 position: 'relative',
                 minHeight: 48,
@@ -409,13 +383,6 @@ export default function Sidebar() {
         )}
       </Box>
 
-      <CreateDictionaryDialog
-        open={createDialogOpen}
-        onClose={() => setCreateDialogOpen(false)}
-        onCreated={(newDict) => {
-          navigate(`/${loc}/dictionary/${newDict.id}`);
-        }}
-      />
     </Box>
   );
 }

@@ -60,6 +60,19 @@ describe('Layout', () => {
     });
   });
 
+  it('keeps Dictionary navigation waiting, not asking to create one, until the dictionary is known', async () => {
+    // Signing in: the dictionaries are still on their way.
+    vi.mocked(apiClient.get).mockImplementation(() => new Promise(() => {}));
+    act(() => { useStore.setState({ dictionaries: [], activeDictionaryId: null }); });
+    await renderLayout();
+
+    const dictionaryButtons = screen.getAllByRole('button', { name: 'Dictionary' });
+    for (const button of dictionaryButtons) {
+      expect(button).toBeDisabled();
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('enables Quiz navigation when dictionary has words', async () => {
     act(() => {
       useStore.setState({
