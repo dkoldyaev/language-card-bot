@@ -230,10 +230,8 @@ router.post('/login', optionalAuthMiddleware, validateRequest(UsernameAuthReques
       return res.status(401).json({ error: 'User not found' });
     }
 
-    if (await getAnonymousUser(req)) {
-      return res.status(409).json({ error: 'An anonymous session can only be linked to a new test account' });
-    }
-
+    // Signing in to an existing account switches to it; the anonymous user the browser had is left
+    // for the abandoned-account cleanup.
     const mercureToken = createMercureToken(username);
     const token = issueAccessToken({ id: user.id, email: user.email, username }, { anonymous: false }, JWT_SECRET);
 
@@ -296,16 +294,13 @@ router.post('/google', optionalAuthMiddleware, validateRequest(GoogleAuthRequest
       include: { user: true },
     });
 
+    // An existing account always wins: signing in switches to it, and the anonymous user the browser
+    // had is left for the abandoned-account cleanup. Only a brand-new account takes over the anonymous one.
+    const userWithEmail = existingAccount ? null : await prisma.user.findUnique({ where: { email } });
+
     if (existingAccount) {
-      if (anonymousUser && existingAccount.userId !== anonymousUser.id) {
-        return res.status(409).json({ error: 'This Google account is already linked to another user' });
-      }
       user = existingAccount.user;
-    } else if (anonymousUser) {
-      const userWithEmail = await prisma.user.findUnique({ where: { email } });
-      if (userWithEmail && userWithEmail.id !== anonymousUser.id) {
-        return res.status(409).json({ error: 'This email is already linked to another user' });
-      }
+    } else if (anonymousUser && !userWithEmail) {
       user = await prisma.user.update({
         where: { id: anonymousUser.id },
         data: {
@@ -322,9 +317,8 @@ router.post('/google', optionalAuthMiddleware, validateRequest(GoogleAuthRequest
         },
       });
     } else {
-      // Find user by email or create new
-      user = await prisma.user.findUnique({ where: { email } });
-      
+      user = userWithEmail;
+
       if (!user) {
         user = await prisma.user.create({
           data: {
