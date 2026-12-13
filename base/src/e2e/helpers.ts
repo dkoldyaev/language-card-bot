@@ -1,6 +1,7 @@
 import type { Dictionary, User, UserState } from '@prisma/client';
 import request from 'supertest';
 import app from '../app';
+import { invalidateKeysByPattern } from '../core/cache';
 import { env } from '../core/env';
 import { dictionaryQueue } from '../features/add_word/add_word.queue';
 
@@ -24,6 +25,8 @@ export async function clearDatabase() {
   const deleteUsers = prisma.user.deleteMany();
   await prisma.$transaction([deletePresets, deleteUsers]);
   await dictionaryQueue.obliterate({ force: true });
+  // Quotas are counted per user id, and ids start over in a fresh database.
+  await invalidateKeysByPattern('quota:*');
 }
 
 export async function setupAdminUser(username: string): Promise<TestSetup> {
