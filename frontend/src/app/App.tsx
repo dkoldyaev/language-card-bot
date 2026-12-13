@@ -1,13 +1,14 @@
 import type React from 'react';
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useMercure } from '../shared/api/useMercure';
 import Layout from '../shared/components/Layout';
 import LegacyDataRecovery from '../shared/components/LegacyDataRecovery';
 import LocaleGuard from '../shared/components/LocaleGuard';
 import NavigationTracker from '../shared/components/NavigationTracker';
 import { useAnonymousSession } from '../shared/hooks/useAnonymousSession';
-import { detectBrowserLanguage, isSupportedLocale } from '../shared/i18n/I18nContext';
+import { type DictionarySection, useSectionPath } from '../shared/hooks/useSectionPath';
+import { detectBrowserLanguage, isSupportedLocale, useTranslation } from '../shared/i18n/I18nContext';
 import { getCookie } from '../shared/lib/cookie';
 import useStore from '../store/useStore';
 
@@ -18,9 +19,11 @@ const EditDictionary = lazy(() => import('../features/dictionary/pages/EditDicti
 const Presets = lazy(() => import('../features/presets/pages/PresetsPage'));
 const Quiz = lazy(() => import('../features/quiz/pages/QuizPage'));
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  // Allow anonymous guest access to explore the app and play quiz
-  return <>{children}</>;
+function DashboardRedirect() {
+  const { locale: routeLocale } = useParams<{ locale: string }>();
+  const { locale: contextLocale } = useTranslation();
+  const locale = routeLocale ?? contextLocale;
+  return <Navigate to={`/${locale}`} replace />;
 }
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
@@ -28,13 +31,16 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   const profile = useStore((state) => state.profile);
   const isAdmin = Boolean(profile?.isAdmin || profile?.is_admin);
 
-  if (!token) {
-    return <Navigate to="/" replace />;
-  }
-  if (!isAdmin) {
-    return <Navigate to="/" replace />;
+  if (!token || !isAdmin) {
+    return <DashboardRedirect />;
   }
   return <>{children}</>;
+}
+
+/** `/:locale/quiz` and `/:locale/dictionary` without an id open the active dictionary. */
+function SectionRedirect({ section }: { section: DictionarySection }) {
+  const sectionPath = useSectionPath();
+  return <Navigate to={sectionPath(section)} replace />;
 }
 
 function RootRedirect() {
@@ -73,23 +79,26 @@ function App() {
           <Route path="/:locale" element={<LocaleGuard />}>
             <Route path="login" element={<Auth />} />
             <Route path="register" element={<Auth />} />
-            <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
+            <Route element={<Layout />}>
               <Route index element={<Dashboard />} />
-              <Route path="settings" element={<Navigate to="/" replace />} />
-            
-            <Route path="dictionary">
-              <Route path="new" element={<Navigate to="../.." relative="path" replace />} />
-              <Route path=":dictId" element={<Dictionary />} />
-              <Route path=":dictId/edit" element={<EditDictionary />} />
-            </Route>
+              <Route path="settings" element={<DashboardRedirect />} />
 
-            <Route path="quiz">
-              <Route path=":dictId" element={<Quiz />} />
-            </Route>
-            <Route
-              path="presets"
-              element={<AdminRoute><Presets /></AdminRoute>}
-            />
+              <Route path="dictionary">
+                <Route index element={<SectionRedirect section="dictionary" />} />
+                <Route path="new" element={<DashboardRedirect />} />
+                <Route path=":dictId" element={<Dictionary />} />
+                <Route path=":dictId/edit" element={<EditDictionary />} />
+              </Route>
+
+              <Route path="quiz">
+                <Route index element={<SectionRedirect section="quiz" />} />
+                <Route path=":dictId" element={<Quiz />} />
+              </Route>
+              <Route
+                path="presets"
+                element={<AdminRoute><Presets /></AdminRoute>}
+              />
+              <Route path="*" element={<DashboardRedirect />} />
             </Route>
           </Route>
         </Routes>

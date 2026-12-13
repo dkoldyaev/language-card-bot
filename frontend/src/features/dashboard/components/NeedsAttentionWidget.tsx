@@ -3,6 +3,7 @@ import SchoolRoundedIcon from '@mui/icons-material/SchoolRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { alpha, Box, Chip, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { useSectionPath } from '../../../shared/hooks/useSectionPath';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import { AppButton, AppCard, colorTokens, radiusTokens, spacingTokens } from '../../../shared/ui';
 import type { NeedsAttentionWord } from '../../../store/useStore';
@@ -14,6 +15,7 @@ interface NeedsAttentionWidgetProps {
 export default function NeedsAttentionWidget({ items }: NeedsAttentionWidgetProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const sectionPath = useSectionPath();
 
   if (items.length === 0) {
     return (
@@ -86,7 +88,7 @@ export default function NeedsAttentionWidget({ items }: NeedsAttentionWidgetProp
           size="small"
           variant="outline"
           startIcon={<SchoolRoundedIcon fontSize="small" />}
-          onClick={() => navigate('/quiz')}
+          onClick={() => navigate(sectionPath('quiz'))}
         >
           {t('dashboard.practiceMistakesBtn')}
         </AppButton>

@@ -75,7 +75,7 @@ export default function DictionaryPage() {
   const handleCancelCreateDialog = () => {
     setCreateDialogOpen(false);
     if (dictionaries.length === 0) {
-      handleDictionaryCancelNavigation(navigate);
+      handleDictionaryCancelNavigation(navigate, `/${locale}`);
     }
   };
 
@@ -164,6 +164,8 @@ export default function DictionaryPage() {
       if (token) {
         setPendingDeletedDictionaryId(dictId);
         await apiClient.delete(`/dictionaries/${dictId}`);
+        // Do not wait for the Mercure sync: the navigation effect reacts to the local removal.
+        removeDictionary(dictId);
         return;
       }
 

@@ -304,9 +304,12 @@ const useStore = create<AppState>()(
       removeDictionary: (id) => set((state) => {
         const updatedGuestWords = { ...state.guestDictionaryWords };
         delete updatedGuestWords[id];
+        const dictionaries = state.dictionaries.filter(d => d.id !== id);
         return {
-          dictionaries: state.dictionaries.filter(d => d.id !== id),
+          dictionaries,
           guestDictionaryWords: updatedGuestWords,
+          // Never leave the store pointing at a dictionary that no longer exists.
+          activeDictionaryId: state.activeDictionaryId === id ? (dictionaries[0]?.id ?? null) : state.activeDictionaryId,
         };
       }),
       updateDictionaryItem: (id, partial) => set((state) => ({

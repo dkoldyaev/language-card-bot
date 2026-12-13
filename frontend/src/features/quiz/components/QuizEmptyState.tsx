@@ -4,11 +4,13 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded';
 import { alpha, Box, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { useSectionPath } from '../../../shared/hooks/useSectionPath';
 import { useTranslation } from '../../../shared/i18n';
 import { AppButton, AppCard, colorTokens, spacingTokens } from '../../../shared/ui';
 
 export default function QuizEmptyState() {
   const navigate = useNavigate();
+  const sectionPath = useSectionPath();
   const { t } = useTranslation();
 
   const emptyBenefits = [
@@ -101,7 +103,7 @@ export default function QuizEmptyState() {
               <AppButton
                 variant="primary"
                 size="large"
-                onClick={() => navigate('/dictionary')}
+                onClick={() => navigate(sectionPath('dictionary'))}
                 startIcon={<MenuBookRoundedIcon />}
                 endIcon={<ArrowForwardRoundedIcon />}
               >

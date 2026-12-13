@@ -60,9 +60,9 @@ function AuthContent() {
   const setProfile = useStore((state) => state.setProfile);
   useEffect(() => {
     if (token && !profile?.isAnonymous && !showLegacyImport) {
-      navigate('/', { replace: true });
+      navigate(`/${locale}`, { replace: true });
     }
-  }, [navigate, profile?.isAnonymous, showLegacyImport, token]);
+  }, [navigate, profile?.isAnonymous, showLegacyImport, token, locale]);
 
   const completeLogin = (authData: AuthData) => {
     trackEvent('Sign In');
@@ -80,7 +80,7 @@ function AuthContent() {
       setShowLegacyImport(true);
       return;
     }
-    navigate('/');
+    navigate(`/${locale}`);
   };
 
   const importLegacyData = async () => {
@@ -89,7 +89,7 @@ function AuthContent() {
     try {
       await migrateLegacyData();
       setShowLegacyImport(false);
-      navigate('/');
+      navigate(`/${locale}`);
     } catch (migrationError) {
       console.error('Legacy data migration failed:', migrationError);
       setError(t('auth.recoveryFailed'));
@@ -101,7 +101,7 @@ function AuthContent() {
   const discardLegacyData = () => {
     useStore.getState().clearGuestData();
     setShowLegacyImport(false);
-    navigate('/');
+    navigate(`/${locale}`);
   };
 
   const handleChangeBaseLanguage = (language: LanguageCode) => {
@@ -168,7 +168,7 @@ function AuthContent() {
       });
       setProfile(meResponse.data.user);
       trackEvent('Sign Up');
-      navigate('/');
+      navigate(`/${locale}`);
     } catch (err: unknown) {
       console.error('Profile completion error', err);
       setError(t('auth.profileSetupFailed'));
@@ -387,7 +387,7 @@ function AuthContent() {
               <Box sx={{ textAlign: 'center', mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
                 <Button
                   component={RouterLink}
-                  to="/"
+                  to={`/${locale}`}
                   variant="text"
                   size="small"
                   data-testid="continue-as-guest-btn"

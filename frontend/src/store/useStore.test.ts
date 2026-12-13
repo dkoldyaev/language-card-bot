@@ -53,3 +53,32 @@ describe('useStore', () => {
     expect(useStore.getState().dictionaries).toHaveLength(0);
   });
 });
+
+describe('useStore.removeDictionary', () => {
+  const deck = (id: number) => ({ id, name: `Deck ${id}`, targetLanguage: 'en' as const, baseLanguage: 'ru' as const, wordCount: 0, isActive: false });
+
+  it('moves the active dictionary to a remaining one when the active one is removed', () => {
+    useStore.setState({ dictionaries: [deck(1), deck(2)], activeDictionaryId: 1 });
+
+    useStore.getState().removeDictionary(1);
+
+    expect(useStore.getState().dictionaries.map((d) => d.id)).toEqual([2]);
+    expect(useStore.getState().activeDictionaryId).toBe(2);
+  });
+
+  it('clears the active dictionary when the last one is removed', () => {
+    useStore.setState({ dictionaries: [deck(1)], activeDictionaryId: 1 });
+
+    useStore.getState().removeDictionary(1);
+
+    expect(useStore.getState().activeDictionaryId).toBeNull();
+  });
+
+  it('keeps the active dictionary when another one is removed', () => {
+    useStore.setState({ dictionaries: [deck(1), deck(2)], activeDictionaryId: 2 });
+
+    useStore.getState().removeDictionary(1);
+
+    expect(useStore.getState().activeDictionaryId).toBe(2);
+  });
+});

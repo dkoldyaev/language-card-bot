@@ -26,7 +26,8 @@ try {
 export function isDictionaryRoute(path: string | null | undefined): boolean {
   if (!path) return false;
   const clean = path.split('?')[0].split('#')[0];
-  return clean === '/dictionary' || clean.startsWith('/dictionary/');
+  // Routes may carry a locale prefix: /dictionary/1 and /en/dictionary/1 are both dictionary routes.
+  return /^(\/[a-z]{2})?\/dictionary(\/|$)/.test(clean);
 }
 
 export function recordNavigation(pathname: string, search: string = '') {
@@ -84,11 +85,11 @@ export function getPreviousRoute(): string | null {
   return null;
 }
 
-export function handleDictionaryCancelNavigation(navigate: NavigateFunction) {
+export function handleDictionaryCancelNavigation(navigate: NavigateFunction, homePath: string) {
   const prev = getPreviousRoute();
 
   if (!prev || isDictionaryRoute(prev)) {
-    navigate('/');
+    navigate(homePath);
   } else {
     navigate(-1);
   }

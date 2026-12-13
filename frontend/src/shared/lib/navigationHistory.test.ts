@@ -24,6 +24,14 @@ describe('navigationHistory', () => {
       expect(isDictionaryRoute('/dictionary#section')).toBe(true);
     });
 
+    it('identifies locale-prefixed dictionary routes', () => {
+      expect(isDictionaryRoute('/en/dictionary/5')).toBe(true);
+      expect(isDictionaryRoute('/ru/dictionary/5/edit')).toBe(true);
+      expect(isDictionaryRoute('/en/quiz/5')).toBe(false);
+      expect(isDictionaryRoute('/en')).toBe(false);
+      expect(isDictionaryRoute('/en/dictionaryish')).toBe(false);
+    });
+
     it('identifies non-dictionary routes correctly', () => {
       expect(isDictionaryRoute('/')).toBe(false);
       expect(isDictionaryRoute('/quiz')).toBe(false);
@@ -55,23 +63,23 @@ describe('navigationHistory', () => {
   });
 
   describe('handleDictionaryCancelNavigation', () => {
-    it('navigates to / when there is no previous route', () => {
+    it('navigates to the home path when there is no previous route', () => {
       const navigate = vi.fn() as unknown as NavigateFunction;
       recordNavigation('/dictionary');
 
-      handleDictionaryCancelNavigation(navigate);
+      handleDictionaryCancelNavigation(navigate, "/en");
 
-      expect(navigate).toHaveBeenCalledWith('/');
+      expect(navigate).toHaveBeenCalledWith('/en');
     });
 
-    it('navigates to / when previous route is also a dictionary route', () => {
+    it('navigates to the home path when previous route is also a dictionary route', () => {
       const navigate = vi.fn() as unknown as NavigateFunction;
       recordNavigation('/dictionary/add');
       recordNavigation('/dictionary');
 
-      handleDictionaryCancelNavigation(navigate);
+      handleDictionaryCancelNavigation(navigate, "/en");
 
-      expect(navigate).toHaveBeenCalledWith('/');
+      expect(navigate).toHaveBeenCalledWith('/en');
     });
 
     it('navigates back (-1) when previous route is a non-dictionary route', () => {
@@ -79,7 +87,7 @@ describe('navigationHistory', () => {
       recordNavigation('/quiz');
       recordNavigation('/dictionary');
 
-      handleDictionaryCancelNavigation(navigate);
+      handleDictionaryCancelNavigation(navigate, "/en");
 
       expect(navigate).toHaveBeenCalledWith(-1);
     });
@@ -89,7 +97,7 @@ describe('navigationHistory', () => {
       recordNavigation('/');
       recordNavigation('/dictionary');
 
-      handleDictionaryCancelNavigation(navigate);
+      handleDictionaryCancelNavigation(navigate, "/en");
 
       expect(navigate).toHaveBeenCalledWith(-1);
     });
@@ -119,7 +127,7 @@ describe('navigationHistory', () => {
         expect(getPreviousRoute()).toBe('/presets');
 
         const navigate = vi.fn() as unknown as NavigateFunction;
-        handleDictionaryCancelNavigation(navigate);
+        handleDictionaryCancelNavigation(navigate, "/en");
         expect(navigate).toHaveBeenCalledWith(-1);
       } finally {
         Object.defineProperty(window, 'history', {
@@ -130,7 +138,7 @@ describe('navigationHistory', () => {
       }
     });
 
-    it('navigates to / when window.history.state.idx is 0 (direct entry)', () => {
+    it('navigates to the home path when window.history.state.idx is 0 (direct entry)', () => {
       const originalHistory = window.history;
       try {
         const mockHistory = {
@@ -146,8 +154,8 @@ describe('navigationHistory', () => {
         expect(getPreviousRoute()).toBeNull();
 
         const navigate = vi.fn() as unknown as NavigateFunction;
-        handleDictionaryCancelNavigation(navigate);
-        expect(navigate).toHaveBeenCalledWith('/');
+        handleDictionaryCancelNavigation(navigate, "/en");
+        expect(navigate).toHaveBeenCalledWith('/en');
       } finally {
         Object.defineProperty(window, 'history', {
           value: originalHistory,

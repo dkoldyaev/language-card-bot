@@ -44,4 +44,52 @@ describe('App Routing', () => {
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['/en/quiz', '/en/quiz/7'],
+    ['/en/dictionary', '/en/dictionary/7'],
+  ])('redirects %s without an id to the active dictionary', async (from, to) => {
+    window.history.pushState({}, '', from);
+    useStore.setState({
+      dictionaries: [{ id: 7, name: 'Spanish deck', targetLanguage: 'es', baseLanguage: 'en', wordCount: 0, isActive: true }],
+      activeDictionaryId: 7,
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(to);
+    });
+  });
+
+  it('redirects a section without an id to the dashboard when there is no dictionary', async () => {
+    window.history.pushState({}, '', '/en/quiz');
+    useStore.setState({ dictionaries: [], activeDictionaryId: null });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/en');
+    });
+  });
+
+  it('redirects an unknown page to the dashboard of the same locale', async () => {
+    window.history.pushState({}, '', '/ru/no-such-page');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/ru');
+    });
+  });
+
+  it('keeps non-admins away from presets without losing the locale', async () => {
+    window.history.pushState({}, '', '/de/presets');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/de');
+    });
+  });
 });
