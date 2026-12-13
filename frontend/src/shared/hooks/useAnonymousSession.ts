@@ -90,5 +90,16 @@ export function useAnonymousSession(): {
     void initialize();
   }, [attempt, createAnonymousSession, resumeSession]);
 
+  // Signing out or an expired session clears the token; the app must never run without one,
+  // so a fresh anonymous session takes its place.
+  // Only the loss of a token counts, so a session that never got one cannot loop.
+  const hasToken = useStore((store) => Boolean(store.token));
+  const hadToken = useRef(hasToken);
+  useEffect(() => {
+    const lost = hadToken.current && !hasToken;
+    hadToken.current = hasToken;
+    if (lost && state === 'ready') retry();
+  }, [hasToken, retry, state]);
+
   return { state, createAnonymousSession, completeLegacyRecovery, retry };
 }
