@@ -91,7 +91,7 @@ test.describe('Quiz Operations', () => {
 
     const variants = page.getByTestId('quiz-variant');
     await expect(variants).toHaveCount(words.length);
-    await expect(variants).toHaveText(expect.arrayContaining(words) as unknown as string[]);
+    await expect.poll(async () => (await variants.allTextContents()).sort()).toEqual([...words].sort());
 
     const wrong = words.find((candidate) => candidate !== word) as string;
     await variants.filter({ hasText: new RegExp(`^${wrong}$`) }).click();

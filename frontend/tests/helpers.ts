@@ -72,16 +72,15 @@ export async function login(page: Page, username: string) {
 
 export async function addWordsToDictionary(page: Page, words: string[]) {
   await page.locator('nav').getByText('Dictionary').click();
+  // The dashboard has a box with the same label and stays on screen while the dictionary page
+  // loads (the address changes first), so wait for the dictionary page itself.
+  await expect(page).toHaveURL(/\/dictionary\/\d+$/);
+  await expect(page.getByRole('heading', { name: /^Add words to / })).toBeVisible();
   const wordsInput = page.getByRole('textbox', { name: 'Words to add' });
-  await expect(wordsInput).toBeVisible();
+  await wordsInput.fill(words.join('\n'));
+  await page.getByRole('button', { name: 'Submit Words' }).click();
 
-  const text = words.join('\n');
-  await wordsInput.fill(text);
-
-  await expect(page.locator('button:has-text("Submit Words")')).toBeVisible();
-  await page.click('button:has-text("Submit Words")');
-
-  // Wait for submission to complete (textarea is cleared upon success)
+  // The box is cleared once the server has accepted the words.
   await expect(wordsInput).toHaveValue('');
 }
 
