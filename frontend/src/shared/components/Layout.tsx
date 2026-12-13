@@ -1,12 +1,13 @@
 import { Alert, alpha, Box, Button, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Outlet, Link as RouterLink } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Outlet, Link as RouterLink, useParams } from 'react-router-dom';
 import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
 import useStore from '../../store/useStore';
 import apiClient from '../api/client';
 import { useActiveDictionaryId } from '../hooks/useActiveDictionaryId';
 import { useDictionaryCapabilities } from '../hooks/useDictionaryCapabilities';
-import { useTranslation } from '../i18n/I18nContext';
+import { isSupportedLocale, useTranslation } from '../i18n/I18nContext';
+import { defaultLanguagePair } from '../lib/defaultLanguages';
 import { radiusTokens, spacingTokens } from '../ui/tokens';
 import DictionarySelector from './DictionarySelector';
 import LocaleSwitcher from './LocaleSwitcher';
@@ -26,6 +27,7 @@ export default function Layout() {
   const setDictionary = useStore((state) => state.setDictionary);
   const setAppState = useStore((state) => state.setAppState);
   const setDictionaries = useStore((state) => state.setDictionaries);
+  const setActiveDictionaryId = useStore((state) => state.setActiveDictionaryId);
   const setProfile = useStore((state) => state.setProfile);
   const isAnonymous = useStore((state) => state.profile?.isAnonymous === true);
   const activeDictionaryId = useActiveDictionaryId();
@@ -34,6 +36,12 @@ export default function Layout() {
   const activeDictionary = dictionaries.find((dictionary) => dictionary.id === activeDictionaryId);
   const [hasLoadedDictionaries, setHasLoadedDictionaries] = useState(false);
   const [createDictionaryOpen, setCreateDictionaryOpen] = useState(false);
+  // Read at request time: the effect below must not re-run (and re-fetch) when the locale changes.
+  // The route's locale is current on the first render; the i18n context catches up in an effect.
+  const { locale: routeLocale } = useParams<{ locale: string }>();
+  const localeRef = useRef(locale);
+  localeRef.current = isSupportedLocale(routeLocale) ? routeLocale : locale;
+  const firstDictionaryRequestedFor = useRef<string | null>(null);
 
   // Centralized dictionary fetcher: whenever the active dictionary changes (via `/dictionaries`, `/state/sync`, or Mercure), fetch its words.
   useEffect(() => {
@@ -78,18 +86,30 @@ export default function Layout() {
       })
       .catch((error) => console.error('Failed to refresh user profile:', error));
     apiClient.get('/dictionaries')
-      .then((res) => {
-        if (res.data.dictionaries) {
-          setDictionaries(res.data.dictionaries);
+      .then(async (res) => {
+        if (!res.data.dictionaries) return;
+        setDictionaries(res.data.dictionaries);
+        if (res.data.dictionaries.length > 0) {
+          setCreateDictionaryOpen(false);
           setHasLoadedDictionaries(true);
-          if (res.data.dictionaries.length === 0) {
-            setDictionary([]);
-            setIsDictionaryLoading(false);
-            setCreateDictionaryOpen(true);
-          } else {
-            setCreateDictionaryOpen(false);
-          }
+          return;
         }
+
+        setDictionary([]);
+        setIsDictionaryLoading(false);
+        // A new learner gets a ready dictionary instead of a setup form, so the first
+        // screen can go straight to adding words. Languages can be changed there.
+        const pair = defaultLanguagePair(localeRef.current);
+        if (pair && firstDictionaryRequestedFor.current !== token) {
+          // StrictMode runs effects twice; a second request would be refused as a second dictionary.
+          firstDictionaryRequestedFor.current = token;
+          const created = await apiClient.post('/dictionaries', pair);
+          setDictionaries([created.data.dictionary]);
+          setActiveDictionaryId(created.data.dictionary.id);
+        } else if (!pair) {
+          setCreateDictionaryOpen(true);
+        }
+        setHasLoadedDictionaries(true);
       })
       .catch((error) => {
         console.error('Failed to load dictionaries:', error);
@@ -103,7 +123,7 @@ export default function Layout() {
         }
       })
       .catch((error) => console.error('Failed to sync state:', error));
-  }, [token, setDictionary, setAppState, setDictionaries, setProfile, setIsDictionaryLoading]);
+  }, [token, setDictionary, setAppState, setDictionaries, setActiveDictionaryId, setProfile, setIsDictionaryLoading]);
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh' }}>

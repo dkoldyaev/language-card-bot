@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import useStore from '../../store/useStore';
+import apiClient from '../api/client';
 import Layout from './Layout';
 
 vi.mock('../api/client', () => ({
@@ -27,6 +28,9 @@ describe('Layout', () => {
   };
 
   beforeEach(() => {
+    vi.mocked(apiClient.get).mockImplementation(() => Promise.resolve({ data: {} }));
+    vi.mocked(apiClient.post).mockReset();
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} });
     act(() => {
       useStore.setState({
         token: 'fake-token',
@@ -140,5 +144,37 @@ describe('Layout', () => {
     act(() => { useStore.setState({ profile: { id: 1, username: 'admin_user', isAdmin: true, is_admin: true } }); });
     await renderLayout();
     expect(screen.getAllByText('Presets').length).toBeGreaterThan(0);
+  });
+
+  it('creates a first dictionary for a user who has none, without asking anything', async () => {
+    const created = { id: 42, name: 'English (Russian)', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true };
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      Promise.resolve({ data: url === '/dictionaries' ? { dictionaries: [] } : {} })
+    );
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { dictionary: created } });
+    act(() => { useStore.setState({ dictionaries: [], activeDictionaryId: null }); });
+
+    await renderLayout('/ru');
+
+    await waitFor(() => expect(useStore.getState().activeDictionaryId).toBe(42));
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => url === '/dictionaries')).toHaveLength(1);
+    expect(apiClient.post).toHaveBeenCalledWith('/dictionaries', { baseLanguage: 'ru', targetLanguage: 'en' });
+    expect(useStore.getState().dictionaries).toEqual([created]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not create a dictionary when the user already has one', async () => {
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url === '/dictionaries'
+          ? { dictionaries: [{ id: 1, name: 'Default', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true }] }
+          : {},
+      })
+    );
+
+    await renderLayout();
+
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith('/dictionaries'));
+    expect(apiClient.post).not.toHaveBeenCalledWith('/dictionaries', expect.anything());
   });
 });

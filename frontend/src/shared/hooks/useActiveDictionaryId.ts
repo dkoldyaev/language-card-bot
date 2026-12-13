@@ -14,5 +14,9 @@ export function useActiveDictionaryId(): number | null {
     if (!Number.isNaN(id)) return id;
   }
   
-  return storeActiveId || profile?.active_dictionary_id || dictionaries[0]?.id || null;
+  // Once the list is known, never return an id the user does not own (e.g. left over from an earlier session).
+  const owned = (id: number | null | undefined) => !!id && (dictionaries.length === 0 || dictionaries.some((d) => d.id === id));
+  if (owned(storeActiveId)) return storeActiveId ?? null;
+  if (owned(profile?.active_dictionary_id)) return profile?.active_dictionary_id ?? null;
+  return dictionaries.find((d) => d.isActive)?.id ?? dictionaries[0]?.id ?? null;
 }

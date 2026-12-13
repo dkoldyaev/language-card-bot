@@ -297,4 +297,67 @@ describe('Dictionaries API', () => {
     expect(res.status).toBe(200);
     expect(res.body.dictionary.name).toBe('New Custom Name');
   });
+
+  describe('dictionary languages', () => {
+    const stored = (name: string) =>
+      ({ id: 11, name, targetLanguage: 'en', baseLanguage: 'ru', userId, createdAt: new Date() }) as Dictionary;
+
+    beforeEach(() => {
+      prismaMock.dictionary.findMany.mockResolvedValue([]);
+      prismaMock.dictionary.update.mockImplementation((async (args: { data: Partial<Dictionary> }) => ({
+        ...stored('EN (RU)'),
+        ...args.data,
+      })) as never);
+    });
+
+    it('refuses to create a dictionary that translates a language into itself', async () => {
+      prismaMock.dictionary.count.mockResolvedValue(0);
+
+      const res = await request(app)
+        .post('/api/v1/dictionaries')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ targetLanguage: 'en', baseLanguage: 'en' });
+
+      expect(res.status).toBe(400);
+      expect(prismaMock.dictionary.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a language change that would make both languages equal', async () => {
+      prismaMock.dictionary.findFirst.mockResolvedValue(stored('EN (RU)'));
+
+      const res = await request(app)
+        .patch('/api/v1/dictionaries/11')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ targetLanguage: 'ru' });
+
+      expect(res.status).toBe(400);
+      expect(prismaMock.dictionary.update).not.toHaveBeenCalled();
+    });
+
+    it('renames a dictionary that still has its generated name when its languages change', async () => {
+      prismaMock.dictionary.findFirst.mockResolvedValue(stored('EN (RU)'));
+
+      const res = await request(app)
+        .patch('/api/v1/dictionaries/11')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ targetLanguage: 'es' });
+
+      expect(res.status).toBe(200);
+      expect(prismaMock.dictionary.update).toHaveBeenCalledWith({
+        where: { id: 11 },
+        data: { name: 'ES (RU)', targetLanguage: 'es' },
+      });
+    });
+
+    it('keeps a name the user chose when the languages change', async () => {
+      prismaMock.dictionary.findFirst.mockResolvedValue(stored('Travel words'));
+
+      await request(app)
+        .patch('/api/v1/dictionaries/11')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ targetLanguage: 'es' });
+
+      expect(prismaMock.dictionary.update).toHaveBeenCalledWith({ where: { id: 11 }, data: { targetLanguage: 'es' } });
+    });
+  });
 });

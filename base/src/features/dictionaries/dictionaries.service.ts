@@ -29,8 +29,21 @@ export async function getUserDictionaries(userId: number): Promise<{ dictionarie
   return { dictionaries, activeDictionaryId };
 }
 
+export class SameLanguagesError extends Error {
+  constructor() {
+    super('Target and base languages must differ');
+    this.name = 'SameLanguagesError';
+  }
+}
+
+export const defaultDictionaryName = (targetLanguage: string, baseLanguage: string) =>
+  `${targetLanguage.toUpperCase()} (${baseLanguage.toUpperCase()})`;
+
 export async function createDictionary(userId: number, data: CreateDictionaryRequest): Promise<DictionaryItemDto> {
-  const name = data.name || `${data.targetLanguage.toUpperCase()} (${data.baseLanguage.toUpperCase()})`;
+  if (data.targetLanguage.toLowerCase() === data.baseLanguage.toLowerCase()) {
+    throw new SameLanguagesError();
+  }
+  const name = data.name || defaultDictionaryName(data.targetLanguage, data.baseLanguage);
 
   const created = await prisma.dictionary.create({
     data: {
@@ -99,10 +112,19 @@ export async function updateDictionary(userId: number, dictionaryId: number, dat
     throw new Error('Dictionary not found');
   }
 
+  const targetLanguage = (data.targetLanguage ?? dict.targetLanguage).toLowerCase();
+  const baseLanguage = (data.baseLanguage ?? dict.baseLanguage).toLowerCase();
+  if (targetLanguage === baseLanguage) {
+    throw new SameLanguagesError();
+  }
+  // A dictionary still carrying its generated name follows its languages.
+  const keepsDefaultName = !data.name && dict.name === defaultDictionaryName(dict.targetLanguage, dict.baseLanguage);
+
   const updated = await prisma.dictionary.update({
     where: { id: dictionaryId },
     data: {
       ...(data.name && { name: data.name }),
+      ...(keepsDefaultName && { name: defaultDictionaryName(targetLanguage, baseLanguage) }),
       ...(data.targetLanguage && { targetLanguage: data.targetLanguage.toLowerCase() }),
       ...(data.baseLanguage && { baseLanguage: data.baseLanguage.toLowerCase() }),
     },

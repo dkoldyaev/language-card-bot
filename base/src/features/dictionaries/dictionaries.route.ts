@@ -10,6 +10,7 @@ import {
   createDictionary,
   deleteDictionary,
   getUserDictionaries,
+  SameLanguagesError,
   selectDictionary,
   updateDictionary,
 } from './dictionaries.service';
@@ -63,6 +64,9 @@ router.post('/', authMiddleware, async (req: Request, res: Response) => {
 
     res.status(201).json({ dictionary });
   } catch (error) {
+    if (error instanceof SameLanguagesError) {
+      return res.status(400).json({ error: error.message });
+    }
     console.error('Create dictionary error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -138,6 +142,9 @@ router.patch('/:id', authMiddleware, async (req: Request<{ id: string }>, res: R
   } catch (error: unknown) {
     if (error instanceof Error && error.message === 'Dictionary not found') {
       return res.status(404).json({ error: 'Dictionary not found' });
+    }
+    if (error instanceof SameLanguagesError) {
+      return res.status(400).json({ error: error.message });
     }
     console.error('Update dictionary error:', error);
     res.status(500).json({ error: 'Internal server error' });

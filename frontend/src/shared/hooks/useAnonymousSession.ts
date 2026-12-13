@@ -78,6 +78,8 @@ export function useAnonymousSession(): {
           return;
         }
 
+        // A new identity starts clean: nothing cached for a previous user may leak into it.
+        useStore.getState().reset();
         await createAnonymousSession();
         setState('ready');
       } catch (error) {
