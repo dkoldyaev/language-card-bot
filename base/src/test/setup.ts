@@ -1,3 +1,4 @@
+import './loopback';
 import { vi } from 'vitest';
 
 /**

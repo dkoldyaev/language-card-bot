@@ -115,9 +115,7 @@ describe('Words E2E', () => {
       },
     });
 
-    await waitForCondition(() => 
-      messages.some(m => m.type === 'dictionary_add_duplicate')
-    );
+    await waitForMercureMessage(messages, m => m.type === 'dictionary_add_duplicate');
     
     // Verify Mercure events
     const processingEvents = messages.filter(m => m.type === 'dictionary_add_processing');
