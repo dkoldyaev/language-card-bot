@@ -2,6 +2,7 @@ import type React from 'react';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useMercure } from '../shared/api/useMercure';
+import AppStartError from '../shared/components/AppStartError';
 import Layout from '../shared/components/Layout';
 import LegacyDataRecovery from '../shared/components/LegacyDataRecovery';
 import LocaleGuard from '../shared/components/LocaleGuard';
@@ -104,6 +105,8 @@ function App() {
         </Routes>
       </Suspense>
         </>
+      ) : anonymousSession.state === 'error' ? (
+        <AppStartError onRetry={anonymousSession.retry} />
       ) : null}
     </BrowserRouter>
   );

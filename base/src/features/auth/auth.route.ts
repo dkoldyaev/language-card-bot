@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { type Request, type Response, Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
@@ -7,7 +8,7 @@ import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 import { prisma } from '../../prisma';
 import { getUserFeatureFlags } from '../user_features/user_features.service';
-import { getAuthUser } from './auth.service';
+import { getAuthUser, issueAccessToken } from './auth.service';
 import {
   type AuthResponse, 
   type GoogleAuthRequest,
@@ -70,7 +71,7 @@ router.post('/anonymous', async (_req: Request, res: Response<AuthResponse | { e
       },
     });
     const username = `anonymous-${user.id}`;
-    const token = jwt.sign({ id: user.id, email: user.email, username }, JWT_SECRET, { expiresIn: '7d' });
+    const token = issueAccessToken({ id: user.id, email: user.email, username }, { anonymous: true }, JWT_SECRET);
 
     res.status(201).json({
       token,
@@ -166,7 +167,7 @@ router.post('/register', optionalAuthMiddleware, validateRequest(UsernameAuthReq
       });
 
     const mercureToken = createMercureToken(username);
-    const token = jwt.sign({ id: user.id, email: user.email, username }, JWT_SECRET, { expiresIn: '7d' });
+    const token = issueAccessToken({ id: user.id, email: user.email, username }, { anonymous: false }, JWT_SECRET);
 
     res.json({
       token,
@@ -230,7 +231,7 @@ router.post('/login', optionalAuthMiddleware, validateRequest(UsernameAuthReques
     }
 
     const mercureToken = createMercureToken(username);
-    const token = jwt.sign({ id: user.id, email: user.email, username }, JWT_SECRET, { expiresIn: '7d' });
+    const token = issueAccessToken({ id: user.id, email: user.email, username }, { anonymous: false }, JWT_SECRET);
 
     res.json({
       token,
@@ -352,7 +353,7 @@ router.post('/google', optionalAuthMiddleware, validateRequest(GoogleAuthRequest
 
     const username = user.name || user.email;
     const mercureToken = createMercureToken(username);
-    const token = jwt.sign({ id: user.id, email: user.email, username }, JWT_SECRET, { expiresIn: '7d' });
+    const token = issueAccessToken({ id: user.id, email: user.email, username }, { anonymous: false }, JWT_SECRET);
     
     res.json({
       token,
@@ -402,6 +403,36 @@ router.get('/me', authMiddleware, async (req: Request, res: Response) => {
       features,
     }
   });
+});
+
+// ==========================================
+// SESSION RENEWAL
+// ==========================================
+
+// The app calls this on every start, so a session only expires after a long absence.
+router.post('/refresh', authMiddleware, async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+
+  try {
+    const user = await prisma.user.update({
+      where: { id: authUser.id },
+      data: { lastSeenAt: new Date() },
+      include: { accounts: true },
+    });
+    const anonymous = user.accounts.some((account) => account.provider === 'anonymous');
+
+    res.json({
+      token: issueAccessToken({ id: user.id, email: user.email, username: authUser.username }, { anonymous }, JWT_SECRET),
+      mercureToken: createMercureToken(authUser.username),
+    });
+  } catch (error) {
+    // P2025: the token outlived its user (e.g. a cleaned-up anonymous account).
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      return res.status(401).json({ error: 'User no longer exists' });
+    }
+    console.error('Session refresh error:', error);
+    res.status(500).json({ error: 'Failed to refresh session' });
+  }
 });
 
 // This endpoint exists only to bring data created by the retired browser-only

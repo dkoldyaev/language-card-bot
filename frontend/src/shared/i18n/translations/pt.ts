@@ -358,6 +358,9 @@ const pt = {
   'dashboard.weeklyTitle': 'Weekly Rhythm',
   'dashboard.weeklyCards': 'cards reviewed',
   'dashboard.reviewDeck': 'Review Deck',
+  'app.startErrorTitle': 'Não foi possível abrir sua sessão',
+  'app.startErrorDesc': 'Suas palavras estão seguras. Verifique sua conexão e tente novamente.',
+  'app.retry': 'Tentar novamente',
 };
 
 export default pt;

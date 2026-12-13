@@ -357,6 +357,9 @@ const en = {
   'guideline.buttons.next': 'Next',
   'guideline.buttons.skip': 'Skip tour',
   'guideline.buttons.finish': 'Got it!',
+  'app.startErrorTitle': 'We could not open your session',
+  'app.startErrorDesc': 'Your words are safe. Check your connection and try again.',
+  'app.retry': 'Try again',
 };
 
 export default en;

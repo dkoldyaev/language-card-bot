@@ -83,6 +83,15 @@ describe('App Routing', () => {
     });
   });
 
+  it('shows a retry screen instead of a blank page when the session cannot start', async () => {
+    vi.spyOn(apiClient, 'post').mockRejectedValue(new Error('Network Error'));
+
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not open your session');
+    expect(screen.getByTestId('app-start-retry')).toBeInTheDocument();
+  });
+
   it('keeps non-admins away from presets without losing the locale', async () => {
     window.history.pushState({}, '', '/de/presets');
 

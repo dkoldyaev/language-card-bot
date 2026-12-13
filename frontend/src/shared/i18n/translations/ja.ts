@@ -358,6 +358,9 @@ const ja = {
   'dashboard.weeklyTitle': 'Weekly Rhythm',
   'dashboard.weeklyCards': 'cards reviewed',
   'dashboard.reviewDeck': 'Review Deck',
+  'app.startErrorTitle': 'セッションを開けませんでした',
+  'app.startErrorDesc': '単語は安全です。接続を確認してもう一度お試しください。',
+  'app.retry': '再試行',
 };
 
 export default ja;

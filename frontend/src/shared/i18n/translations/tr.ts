@@ -358,6 +358,9 @@ const tr = {
   'dashboard.weeklyTitle': 'Weekly Rhythm',
   'dashboard.weeklyCards': 'cards reviewed',
   'dashboard.reviewDeck': 'Review Deck',
+  'app.startErrorTitle': 'Oturumunuz açılamadı',
+  'app.startErrorDesc': 'Kelimeleriniz güvende. Bağlantınızı kontrol edip tekrar deneyin.',
+  'app.retry': 'Tekrar dene',
 };
 
 export default tr;

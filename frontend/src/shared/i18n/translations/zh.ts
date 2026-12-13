@@ -357,6 +357,9 @@ const zh = {
   'dashboard.weeklyTitle': 'Weekly Rhythm',
   'dashboard.weeklyCards': 'cards reviewed',
   'dashboard.reviewDeck': 'Review Deck',
+  'app.startErrorTitle': '无法打开你的会话',
+  'app.startErrorDesc': '你的单词是安全的。请检查网络连接后重试。',
+  'app.retry': '重试',
 };
 
 export default zh;

@@ -357,6 +357,9 @@ const uk = {
   'guideline.buttons.next': 'Далі',
   'guideline.buttons.skip': 'Пропустити',
   'guideline.buttons.finish': 'Зрозуміло!',
+  'app.startErrorTitle': 'Не вдалося відкрити вашу сесію',
+  'app.startErrorDesc': 'Ваші слова в безпеці. Перевірте з\'єднання та спробуйте ще раз.',
+  'app.retry': 'Спробувати ще раз',
 };
 
 export default uk;

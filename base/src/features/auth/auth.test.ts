@@ -35,7 +35,7 @@ vi.mock('../../core/env', () => ({
   }
 }));
 
-import { type Account, type PrismaClient, type User, UserFeature, type UserFeatureFlag } from '@prisma/client';
+import { type Account, Prisma, type PrismaClient, type User, UserFeature, type UserFeatureFlag } from '@prisma/client';
 import { type mockDeep, mockReset } from 'vitest-mock-extended';
 import app from '../../app';
 import { env } from '../../core/env';
@@ -78,6 +78,57 @@ describe('Auth Endpoints', () => {
           }),
         }),
       }));
+    });
+
+    it('gives anonymous users a year-long token because it is their only credential', async () => {
+      prismaMock.user.create.mockResolvedValue({ id: 7, email: 'a@anonymous.local' } as User);
+
+      const res = await request(app).post('/api/v1/auth/anonymous');
+
+      const { iat, exp } = jwt.decode(res.body.token) as { iat: number; exp: number };
+      expect(exp - iat).toBe(365 * 24 * 60 * 60);
+    });
+  });
+
+  describe('POST /refresh', () => {
+    const DAY = 24 * 60 * 60;
+    const userWith = (provider: string) =>
+      ({ id: 7, email: 'u@example.com', accounts: [{ provider }] }) as unknown as User & { accounts: Account[] };
+
+    it('rejects a request without a token', async () => {
+      const res = await request(app).post('/api/v1/auth/refresh');
+      expect(res.status).toBe(401);
+    });
+
+    it.each([
+      ['anonymous', 365],
+      ['google', 30],
+    ])('renews a %s session for %i days and records the visit', async (provider, days) => {
+      const token = jwt.sign({ id: 7, email: 'u@example.com', username: 'u7' }, JWT_SECRET, { expiresIn: '1h' });
+      prismaMock.user.update.mockResolvedValue(userWith(provider));
+
+      const res = await request(app).post('/api/v1/auth/refresh').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      const claims = jwt.verify(res.body.token, JWT_SECRET) as { id: number; username: string; iat: number; exp: number };
+      expect(claims).toMatchObject({ id: 7, username: 'u7' });
+      expect(claims.exp - claims.iat).toBe(days * DAY);
+      expect(res.body.mercureToken).toEqual(expect.any(String));
+      expect(prismaMock.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 7 },
+        data: { lastSeenAt: expect.any(Date) },
+      }));
+    });
+
+    it('answers 401 when the user behind a valid token was deleted', async () => {
+      const token = jwt.sign({ id: 7, email: 'u@example.com', username: 'u7' }, JWT_SECRET, { expiresIn: '1h' });
+      prismaMock.user.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Record not found', { code: 'P2025', clientVersion: 'test' })
+      );
+
+      const res = await request(app).post('/api/v1/auth/refresh').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(401);
     });
   });
 

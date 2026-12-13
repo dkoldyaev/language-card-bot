@@ -358,6 +358,9 @@ const ru = {
   'guideline.buttons.next': 'Далее',
   'guideline.buttons.skip': 'Пропустить',
   'guideline.buttons.finish': 'Понятно!',
+  'app.startErrorTitle': 'Не удалось открыть вашу сессию',
+  'app.startErrorDesc': 'Ваши слова в безопасности. Проверьте подключение и попробуйте ещё раз.',
+  'app.retry': 'Попробовать снова',
 };
 
 export default ru;

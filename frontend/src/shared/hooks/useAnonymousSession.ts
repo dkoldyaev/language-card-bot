@@ -7,17 +7,21 @@ import { hasLegacyLocalData } from '../lib/storage';
 
 export type AnonymousSessionState = 'loading' | 'migrating-legacy-data' | 'ready' | 'recover-legacy-data' | 'error';
 
+const isUnauthorized = (error: unknown) => isAxiosError(error) && error.response?.status === 401;
+
 export function useAnonymousSession(): {
   state: AnonymousSessionState;
   createAnonymousSession: () => Promise<void>;
   completeLegacyRecovery: () => void;
+  retry: () => void;
 } {
-  const token = useStore((state) => state.token);
   const setToken = useStore((state) => state.setToken);
   const setMercureToken = useStore((state) => state.setMercureToken);
   const setProfile = useStore((state) => state.setProfile);
   const [state, setState] = useState<AnonymousSessionState>('loading');
-  const bootstrapStarted = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  // One bootstrap per attempt: StrictMode re-runs effects, and a second run would create a second anonymous user.
+  const startedAttempt = useRef(-1);
 
   const createAnonymousSession = useCallback(async () => {
     const response = await apiClient.post('/auth/anonymous');
@@ -27,51 +31,62 @@ export function useAnonymousSession(): {
     setProfile(user);
   }, [setMercureToken, setProfile, setToken]);
 
-  const completeLegacyRecovery = useCallback(() => setState('ready'), []);
+  /** Renews the stored session so it only expires after a long absence. Returns false if it is gone. */
+  const resumeSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const refreshed = await apiClient.post('/auth/refresh');
+      setToken(refreshed.data.token);
+      setMercureToken(refreshed.data.mercureToken);
+      const me = await apiClient.get('/auth/me');
+      setProfile(me.data.user);
+      return true;
+    } catch (error) {
+      if (isUnauthorized(error)) return false;
+      throw error;
+    }
+  }, [setMercureToken, setProfile, setToken]);
 
+  const completeLegacyRecovery = useCallback(() => setState('ready'), []);
+  const retry = useCallback(() => {
+    setState('loading');
+    setAttempt((value) => value + 1);
+  }, []);
+
+  // Bumping `attempt` (retry) runs the bootstrap again after a failure.
   useEffect(() => {
-    if (bootstrapStarted.current) return;
-    bootstrapStarted.current = true;
+    if (startedAttempt.current === attempt) return;
+    startedAttempt.current = attempt;
 
     const initialize = async () => {
-      if (token) {
-        try {
-          const response = await apiClient.get('/auth/me');
-          setProfile(response.data.user);
+      try {
+        // The token is read once per bootstrap; reacting to later token changes would loop.
+        if (useStore.getState().token && (await resumeSession())) {
           setState('ready');
           return;
-        } catch (error) {
-          if (!isAxiosError(error) || error.response?.status !== 401) {
-            setState('error');
-            return;
+        }
+
+        if (hasLegacyLocalData()) {
+          setState('migrating-legacy-data');
+          try {
+            await createAnonymousSession();
+            await migrateLegacyData();
+            setState('ready');
+          } catch (error) {
+            console.error('Automatic legacy data migration failed:', error);
+            setState('recover-legacy-data');
           }
+          return;
         }
-      }
 
-      if (hasLegacyLocalData()) {
-        setState('migrating-legacy-data');
-        try {
-          await createAnonymousSession();
-          await migrateLegacyData();
-          setState('ready');
-        } catch (error) {
-          console.error('Automatic legacy data migration failed:', error);
-          setState('recover-legacy-data');
-        }
-        return;
-      }
-
-      try {
         await createAnonymousSession();
         setState('ready');
       } catch (error) {
-        console.error('Failed to create anonymous session:', error);
+        console.error('Failed to start the session:', error);
         setState('error');
       }
     };
     void initialize();
+  }, [attempt, createAnonymousSession, resumeSession]);
 
-  }, [createAnonymousSession, setProfile, token]);
-
-  return { state, createAnonymousSession, completeLegacyRecovery };
+  return { state, createAnonymousSession, completeLegacyRecovery, retry };
 }

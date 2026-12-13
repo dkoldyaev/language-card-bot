@@ -16,18 +16,22 @@ enum UserMode {
 }
 
 model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  name      String?
-  picture   String?
-  isAdmin   Boolean  @default(false) @map("is_admin")
-  createdAt DateTime @default(now())
+  id         Int      @id @default(autoincrement())
+  email      String   @unique
+  name       String?
+  picture    String?
+  isAdmin    Boolean  @default(false) @map("is_admin")
+  createdAt  DateTime @default(now())
+  /// Last time the app refreshed this user's session; drives cleanup of abandoned anonymous users.
+  lastSeenAt DateTime @default(now())
 
   accounts     Account[]
   state        UserState?
   dictionaries Dictionary[]
   quizAttempts QuizAttempt[]
   featureFlags UserFeatureFlag[]
+
+  @@index([lastSeenAt])
 }
 
 enum UserFeature {
@@ -54,9 +58,9 @@ model Account {
   userId            Int
   provider          String
   providerAccountId String
-  
-  user              User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@unique([provider, providerAccountId])
   @@index([userId])
 }
@@ -77,7 +81,7 @@ model Dictionary {
 }
 
 model UserState {
-  id   Int      @id @default(autoincrement())
+  id Int @id @default(autoincrement())
 
   /// @deprecated
   mode UserMode @default(DEFAULT) @ignore
@@ -109,9 +113,9 @@ model Word {
   dictionary   Dictionary @relation(fields: [dictionaryId], references: [id], onDelete: Cascade)
   createdAt    DateTime   @default(now())
 
-  definitions Definition[]
-  userStates  UserState[]
-  presets     Preset[]
+  definitions  Definition[]
+  userStates   UserState[]
+  presets      Preset[]
   quizAttempts QuizAttempt[]
 
   @@unique([dictionaryId, text])
@@ -163,7 +167,7 @@ model QuizAttempt {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   wordId    Int
   word      Word     @relation(fields: [wordId], references: [id], onDelete: Cascade)
-  result    String   // 'SUCCESS' | 'CLOSE_MATCH' | 'INCORRECT'
+  result    String // 'SUCCESS' | 'CLOSE_MATCH' | 'INCORRECT'
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
@@ -171,11 +175,11 @@ model QuizAttempt {
 }
 
 model Image {
-  id          Int          @id @default(autoincrement())
-  url         String       @unique
-  source      String
-  text        String
-  createdAt   DateTime     @default(now())
+  id        Int      @id @default(autoincrement())
+  url       String   @unique
+  source    String
+  text      String
+  createdAt DateTime @default(now())
 
   definitions Definition[]
 
