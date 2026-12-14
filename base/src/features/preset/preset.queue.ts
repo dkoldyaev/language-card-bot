@@ -61,7 +61,14 @@ export async function enqueueGeneratePreset(data: GeneratePresetJobData) {
 }
 
 export async function enqueueSubmitPresetBatch(taskId: number) {
-  return await presetQueue.add(PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH, { taskId }, DEFAULT_JOB_OPTIONS);
+  return await presetQueue.add(
+    PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH,
+    { taskId },
+    {
+      ...DEFAULT_JOB_OPTIONS,
+      priority: 1,
+    }
+  );
 }
 
 export async function enqueuePollPresetBatch(taskId: number, delayMs: number) {
@@ -71,6 +78,7 @@ export async function enqueuePollPresetBatch(taskId: number, delayMs: number) {
     {
       ...DEFAULT_JOB_OPTIONS,
       delay: delayMs,
+      priority: 1,
     }
   );
 }
