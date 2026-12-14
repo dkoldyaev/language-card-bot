@@ -1423,6 +1423,7 @@ describe('Preset Generator Service', () => {
     it('sends all requests of a round as one batch job and builds the preset from its results', async () => {
       const batchBodies: Array<{ provider: string; model: string; requests: Array<{ prompt: string }> }> = [];
       let next = 0;
+      let statusChecks = 0;
       global.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         const u = String(url);
         if (u.includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 2000 }) };
@@ -1431,6 +1432,11 @@ describe('Preset Generator Service', () => {
           return { ok: true, json: async () => ({ id: 'batches/1|m' }) };
         }
         if (u.includes('/batches/batches%2F1%7Cm?provider=mistral')) {
+          statusChecks++;
+          if (statusChecks === 1) {
+            // A provider hiccup while the job keeps running must not abort the command
+            return { ok: false, status: 500, text: async () => 'Authentication service unreachable' };
+          }
           const results = batchBodies[0].requests.map((request) => {
             const count = Number(/exactly (\d+) /.exec(request.prompt)?.[1]);
             const words = Array.from({ length: count }, () => {
@@ -1463,6 +1469,7 @@ describe('Preset Generator Service', () => {
 
       // 8 + 8 + 4 words in one batch job
       expect(batchBodies).toHaveLength(1);
+      expect(statusChecks).toBe(2);
       expect(batchBodies[0]).toMatchObject({ provider: 'mistral', model: 'm' });
       expect(batchBodies[0].requests.map((r) => /exactly (\d+) /.exec(r.prompt)?.[1])).toEqual(['8', '8', '4']);
       const body = prismaMock.preset.create.mock.calls[0][0].data.body as unknown[];

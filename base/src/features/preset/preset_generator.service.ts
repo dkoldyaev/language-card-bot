@@ -188,6 +188,9 @@ type BatchRequestResult = { data: unknown } | { error: string };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Status checks of a running batch job that may fail in a row before the command gives up. */
+const MAX_CONSECUTIVE_BATCH_STATUS_ERRORS = 10;
+
 /**
  * Runs the requests as one batch job of the provider (half price; may take up to ~24 h) and
  * waits for it, polling every LLM_BATCH_POLL_INTERVAL_MS. Results follow the request order.
@@ -209,13 +212,30 @@ export async function runLlmBatch(
   const startedAt = Date.now();
   log(`Batch job ${id} with ${requests.length} request(s) submitted to ${formatLlmSpec(llm)}; waiting for it...`);
 
+  let consecutiveErrors = 0;
   for (;;) {
     await sleep(env.LLM_BATCH_POLL_INTERVAL_MS);
     const statusUrl = `${env.LLM_BATCHES_API_URL}/${encodeURIComponent(id)}?${new URLSearchParams({ provider: llm.provider })}`;
-    const response = await fetch(statusUrl);
-    if (!response.ok) {
-      throw new Error(`LLM batch status failed for ${id} (${response.status}): ${await response.text()}`);
+    // The job keeps running at the provider: a failed status check (provider hiccup, network) is retried
+    let response: Response | undefined;
+    let checkError: string;
+    try {
+      response = await fetch(statusUrl);
+      checkError = response.ok ? '' : `(${response.status}) ${await response.text()}`;
+    } catch (err: unknown) {
+      checkError = getErrorMessage(err);
     }
+    if (!response?.ok) {
+      consecutiveErrors++;
+      if (consecutiveErrors >= MAX_CONSECUTIVE_BATCH_STATUS_ERRORS) {
+        throw new Error(
+          `LLM batch status for ${id} failed ${consecutiveErrors} times in a row; the job may still be running at the provider. Last error: ${checkError}`
+        );
+      }
+      log(`Batch job ${id} status check failed (${consecutiveErrors}/${MAX_CONSECUTIVE_BATCH_STATUS_ERRORS}), retrying: ${checkError}`);
+      continue;
+    }
+    consecutiveErrors = 0;
     const status = (await response.json()) as
       | { state: 'running' }
       | { state: 'succeeded'; results: BatchRequestResult[] }
