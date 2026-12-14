@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type mockDeep, mockReset } from 'vitest-mock-extended';
 import { env } from '../../core/env';
 import { prisma } from '../../prisma';
-import { PRESET_JOB_NAMES, presetQueue } from './preset.queue';
-import { presetWorker } from './preset.worker';
+import { PRESET_JOB_NAMES, presetBatchQueue } from './preset.queue';
+import { presetBatchWorker } from './preset.worker';
 import {
   createAndEnqueuePresetBatchTask,
   type PersistedBatchTaskOptions,
@@ -227,13 +227,13 @@ describe('Preset Batch Task Chained BullMQ Jobs', () => {
     });
 
     expect(task.status).toBe('PENDING');
-    expect(presetQueue.add).toHaveBeenLastCalledWith(
+    expect(presetBatchQueue.add).toHaveBeenLastCalledWith(
       PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH,
       { taskId: task.id },
       expect.any(Object)
     );
 
-    const processFn = (presetWorker as unknown as { processFn: (job: Partial<Job>) => Promise<unknown> }).processFn;
+    const processFn = (presetBatchWorker as unknown as { processFn: (job: Partial<Job>) => Promise<unknown> }).processFn;
 
     // 2. Worker runs submitPresetBatch -> submits batch-1 (8 + 2 words), updates DB to WAITING_BATCH, enqueues delayed pollPresetBatch
     await processFn({ id: 'j1', name: PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH, data: { taskId: task.id } });
@@ -242,7 +242,7 @@ describe('Preset Batch Task Chained BullMQ Jobs', () => {
     expect(submittedBatches[0].requests).toHaveLength(2);
     expect(tasks.get(task.id).status).toBe('WAITING_BATCH');
     expect(tasks.get(task.id).activeBatchId).toBe('batch-1|m');
-    expect(presetQueue.add).toHaveBeenLastCalledWith(
+    expect(presetBatchQueue.add).toHaveBeenLastCalledWith(
       PRESET_JOB_NAMES.POLL_PRESET_BATCH,
       { taskId: task.id },
       expect.objectContaining({ delay: env.LLM_BATCH_POLL_INTERVAL_MS })
@@ -269,7 +269,7 @@ describe('Preset Batch Task Chained BullMQ Jobs', () => {
     expect(afterRound1.status).toBe('PENDING');
     expect(afterRound1.activeBatchId).toBeNull();
     expect((afterRound1.state as unknown as PersistedBatchTaskState).levelCollected).toHaveLength(9);
-    expect(presetQueue.add).toHaveBeenLastCalledWith(
+    expect(presetBatchQueue.add).toHaveBeenLastCalledWith(
       PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH,
       { taskId: task.id },
       expect.any(Object)

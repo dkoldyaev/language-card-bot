@@ -4,7 +4,7 @@ import app from '../app';
 import { invalidateKeysByPattern } from '../core/cache';
 import { env } from '../core/env';
 import { dictionaryQueue } from '../features/add_word/add_word.queue';
-import { presetQueue } from '../features/preset/preset.queue';
+import { presetBatchQueue, presetQueue } from '../features/preset/preset.queue';
 
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
@@ -28,6 +28,7 @@ export async function clearDatabase() {
   await prisma.$transaction([deletePresetTasks, deletePresets, deleteUsers]);
   await dictionaryQueue.obliterate({ force: true });
   await presetQueue.obliterate({ force: true });
+  await presetBatchQueue.obliterate({ force: true });
   // Quotas are counted per user id, and ids start over in a fresh database.
   await invalidateKeysByPattern('quota:*');
 }
