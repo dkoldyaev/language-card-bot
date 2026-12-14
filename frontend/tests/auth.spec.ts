@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addWordsToDictionary, api, login, register, wordCard } from './helpers';
+import { addWordsToDictionary, api, login, register, storedToken, wordCard } from './helpers';
 
 test.describe('Authentication Flow', () => {
   test('navigation between login and register', async ({ page }) => {
@@ -13,6 +13,19 @@ test.describe('Authentication Flow', () => {
     await expect(page).toHaveURL('/en/register');
     await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Log in instead' })).toBeVisible();
+  });
+
+  test('an unknown name is reported on the form, and the visitor keeps their session', async ({ page }, testInfo) => {
+    await page.goto('/en/login');
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    const session = await storedToken(page);
+
+    await page.getByLabel(/Username|Login/i).fill(`nobody_${Date.now()}_${testInfo.workerIndex}`);
+    await page.getByRole('button', { name: 'Log in' }).click();
+
+    await expect(page.getByRole('alert')).toHaveText('User not found');
+    await expect(page).toHaveURL('/en/login');
+    expect(await storedToken(page)).toBe(session);
   });
 
   test('registration keeps the visitor signed in with a ready dictionary', async ({ page }, testInfo) => {

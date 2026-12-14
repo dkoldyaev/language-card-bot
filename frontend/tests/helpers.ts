@@ -9,7 +9,7 @@ export interface FirstDictionary {
 }
 
 /** The session token the app keeps in its persisted store. */
-async function storedToken(page: Page): Promise<string> {
+export async function storedToken(page: Page): Promise<string> {
   let token: string | null = null;
   await expect
     .poll(async () => {

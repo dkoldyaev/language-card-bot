@@ -29,10 +29,14 @@ apiClient.interceptors.request.use(
   }
 );
 
+// These answer 401 for wrong credentials, not for an expired session: the sign-in form shows the
+// error, and the session the browser already has stays.
+const SIGN_IN_PATHS = new Set(['/auth/login', '/auth/register', '/auth/google']);
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    if (error.response && error.response.status === 401 && !SIGN_IN_PATHS.has(error.config?.url)) {
       if (useStore.getState().token) {
         useStore.getState().reset();
       }
