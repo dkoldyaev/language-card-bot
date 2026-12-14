@@ -28,6 +28,11 @@ export const presetWorker = new Worker<GeneratePresetJobData>(
       description: data.description,
       translationLanguages: data.translationLanguages,
       excludedWords: data.excludedWords ? new Set(data.excludedWords) : undefined,
+      singleRequest: data.singleRequest,
+      services: data.services,
+      definitions: data.definitions,
+      flex: data.flex,
+      batch: data.batch,
       onProgress: (msg) => console.log(`[presetWorker job #${job.id}] ${msg}`),
     });
 

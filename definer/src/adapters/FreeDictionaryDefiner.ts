@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { env } from '../core/env';
-import type { DefinitionItem, IDefiner } from '../core/IDefiner';
+import type { DefinitionItem, IDefiner, LlmOverride } from '../core/IDefiner';
 import type { LanguageCode } from '../types/language';
 
 export interface FreeDictionaryDefinerOptions {
@@ -9,6 +9,8 @@ export interface FreeDictionaryDefinerOptions {
   llmServiceUrl?: string;
   llmProvider?: 'mistral' | 'gemini' | 'mock';
   llmModel?: string;
+  /** Passed to the Translator when English definitions are translated; unset = Translator's env LLM. */
+  translatorLlm?: LlmOverride;
 }
 
 // interface RawDefinition {
@@ -39,6 +41,7 @@ export class FreeDictionaryDefiner implements IDefiner {
   private llmServiceUrl: string;
   private llmProvider: 'mistral' | 'gemini' | 'mock';
   private llmModel: string;
+  private translatorLlm: LlmOverride | undefined;
 
   constructor(options?: FreeDictionaryDefinerOptions) {
     this.translatorApiUrl = options?.translatorApiUrl !== undefined ? options.translatorApiUrl : env.TRANSLATOR_API_URL;
@@ -46,6 +49,7 @@ export class FreeDictionaryDefiner implements IDefiner {
     this.llmServiceUrl = options?.llmServiceUrl !== undefined ? options.llmServiceUrl : env.LLM_SERVICE_URL;
     this.llmProvider = options?.llmProvider !== undefined ? options.llmProvider : env.LLM_PROVIDER;
     this.llmModel = options?.llmModel !== undefined ? options.llmModel : env.LLM_MODEL;
+    this.translatorLlm = options?.translatorLlm;
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
@@ -120,6 +124,7 @@ export class FreeDictionaryDefiner implements IDefiner {
             targetLanguage: language,
             texts: flatDefs.map((d) => d.text),
             translatorApp: this.translatorAppType,
+            llm: this.translatorLlm,
           }),
         });
 

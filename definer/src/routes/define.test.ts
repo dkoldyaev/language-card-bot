@@ -95,7 +95,7 @@ describe('POST /api/v1/define', () => {
       },
     ]);
     
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock');
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock', undefined);
     expect(mockDefiner.defineBatch).toHaveBeenCalledWith(['hello'], 'en');
   });
 
@@ -168,7 +168,7 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0].text).toBe('Mistral Definition 1');
     expect(res.body.definitions[0].levels).toEqual(['C1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral');
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral', undefined);
     expect(mistralMock.defineBatch).toHaveBeenCalledWith(['bonjour'], 'fr');
   });
 
@@ -201,7 +201,7 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0].text).toBe('Gemini Definition 1');
     expect(res.body.definitions[0].partOfSpeech).toBe('adjective');
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini');
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini', undefined);
     expect(geminiMock.defineBatch).toHaveBeenCalledWith(['hola'], 'es');
   });
 
@@ -234,7 +234,38 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0].text).toBe('LLM Definition 1');
     expect(res.body.definitions[0].levels).toEqual(['A1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm');
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', undefined);
     expect(llmMock.defineBatch).toHaveBeenCalledWith(['ciao'], 'it');
+  });
+
+  it('should pass a caller-chosen llm to the factory and cache its definitions separately', async () => {
+    const llmMock: IDefiner = {
+      define: vi.fn(),
+      defineBatch: vi.fn().mockResolvedValue([[{ text: 'A fruit', partOfSpeech: 'noun', tags: [], levels: ['A1'] }]]),
+    };
+    vi.mocked(DefinerFactory.getDefiner).mockReturnValue(llmMock);
+    const llm = { provider: 'gemini', model: 'gemini-2.5-pro' };
+
+    const res = await request(app)
+      .post('/api/v1/define')
+      .send({ language: 'en', texts: ['apple'], definerApp: 'llm', llm });
+
+    expect(res.status).toBe(200);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', llm);
+    expect(mockPipeline.set).toHaveBeenCalledWith(
+      'definer:llm:gemini:gemini-2.5-pro:en:apple',
+      expect.any(String),
+      'EX',
+      expect.any(Number)
+    );
+  });
+
+  it('should reject an llm with an unknown provider', async () => {
+    const res = await request(app)
+      .post('/api/v1/define')
+      .send({ language: 'en', texts: ['apple'], definerApp: 'llm', llm: { provider: 'openai', model: 'x' } });
+
+    expect(res.status).toBe(400);
+    expect(DefinerFactory.getDefiner).not.toHaveBeenCalled();
   });
 });

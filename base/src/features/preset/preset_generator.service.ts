@@ -1,9 +1,20 @@
 import type { Preset, Prisma } from '@prisma/client';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { env } from '../../core/env';
 import { prisma } from '../../prisma';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
 import { formatPreset, invalidatePresetsCache } from './preset.service';
-import type { PresetDto } from './preset.type';
+import {
+  type DefinitionsCount,
+  describeDefinitionsCount,
+  formatLlmSpec,
+  type LlmCall,
+  type LlmSpec,
+  type PresetDto,
+  type PresetGenerationOverrides,
+  type PresetGenerationServices,
+  WordDefinitionPresetBodySchema,
+} from './preset.type';
 
 interface LlmApiResponse {
   data?: unknown;
@@ -26,6 +37,9 @@ interface TranslatorApiResponse {
   error?: string;
 }
 
+export type DefinerService = PresetGenerationServices['definer'];
+export type TranslatorService = PresetGenerationServices['translator'];
+
 export interface GeneratePresetOptions {
   language: LanguageCode;
   presetId?: number;
@@ -36,6 +50,16 @@ export interface GeneratePresetOptions {
   description?: string;
   excludedWords?: string[] | Set<string>;
   translationLanguages?: string[];
+  /** Ask the LLM for the whole dictionary (words + definitions + translations) in one request. */
+  singleRequest?: boolean;
+  /** Per-stage LLM/service choice; stages left out use this service's env. */
+  services?: PresetGenerationOverrides;
+  /** How many definitions each word gets. In single-request mode an upper bound is required. */
+  definitions?: DefinitionsCount;
+  /** Call Gemini stages at the Flex tier (half price, minutes of latency). Ignored for other providers. */
+  flex?: boolean;
+  /** Single-request mode: send all requests of a round as one provider batch job (half price, slow). */
+  batch?: boolean;
   onProgress?: (message: string) => void;
 }
 
@@ -47,18 +71,95 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function callLlmGenerate(prompt: string, jsonFormat: unknown): Promise<unknown> {
-  let response: Response;
+/**
+ * Resolves every stage to a concrete LLM/service. Precedence: stage-specific override,
+ * then the common `llm` override, then this service's env (LLM_PROVIDER/LLM_MODEL,
+ * DEFINER_APP_TYPE, TRANSLATOR_APP_TYPE). The Definer/Translator LLM is sent only when
+ * overridden; otherwise those services use the LLM from their own env.
+ */
+export function resolvePresetServices(
+  overrides: PresetGenerationOverrides | undefined,
+  flex: boolean
+): PresetGenerationServices {
+  const o = overrides ?? {};
+  const common: LlmSpec = o.llm ?? { provider: env.LLM_PROVIDER, model: env.LLM_MODEL };
+  // Only Gemini has Flex inference; other providers are always called at the standard tier
+  const call = (spec: LlmSpec): LlmCall => ({
+    ...spec,
+    serviceTier: flex && spec.provider === 'gemini' ? 'flex' : 'standard',
+  });
+  return {
+    words: call(o.wordsLlm ?? common),
+    filter: call(o.filterLlm ?? common),
+    dictionary: call(o.dictionaryLlm ?? common),
+    definer: { app: o.definerApp ?? env.DEFINER_APP_TYPE, llm: o.definerLlm ?? o.llm },
+    translator: { app: o.translatorApp ?? env.TRANSLATOR_APP_TYPE, llm: o.translatorLlm ?? o.llm },
+  };
+}
+
+/** The LLM stages the base service calls itself in the given mode. */
+function baseLlmStages(services: PresetGenerationServices, singleRequest: boolean): Array<[string, LlmCall]> {
+  return singleRequest
+    ? [['dictionary', services.dictionary]]
+    : [
+        ['words', services.words],
+        ['filter', services.filter],
+      ];
+}
+
+export function describePresetServices(
+  services: PresetGenerationServices,
+  singleRequest: boolean,
+  batch: boolean
+): string[] {
+  const serviceLlm = (llm: LlmSpec | undefined) => (llm ? formatLlmSpec(llm) : "service's own env");
+  const withTier = (llm: LlmCall) => `${formatLlmSpec(llm)} [${batch ? 'batch' : llm.serviceTier}]`;
+  const translator = `${services.translator.app}, llm: ${serviceLlm(services.translator.llm)} [standard]`;
+  if (singleRequest) {
+    return [
+      `dictionary: ${withTier(services.dictionary)} (words + definitions + translations in one request)`,
+      `translator: ${translator} (only for existing preset definitions that lack translations)`,
+    ];
+  }
+  return [
+    `words:      ${withTier(services.words)}`,
+    `definer:    ${services.definer.app}, llm: ${serviceLlm(services.definer.llm)} [standard]`,
+    `filter:     ${withTier(services.filter)}`,
+    `translator: ${translator}`,
+  ];
+}
+
+/** Warnings for stages where Flex was asked for but the provider has none (Mistral). */
+export function flexWarnings(services: PresetGenerationServices, singleRequest: boolean, flex: boolean): string[] {
+  if (!flex) return [];
+  return baseLlmStages(services, singleRequest)
+    .filter(([, llm]) => llm.provider === 'mistral')
+    .map(
+      ([stage, llm]) =>
+        `Flex inference is not available for Mistral: the ${stage} stage (${formatLlmSpec(llm)}) runs at the standard tier and price.`
+    );
+}
+
+/**
+ * Agent for calls to the LLM service. Node's fetch gives up after 5 minutes without response
+ * headers, but a Gemini Flex request may queue for ~15 minutes and be retried by the LLM service.
+ */
+const llmAgent = new Agent({ headersTimeout: env.LLM_API_TIMEOUT_MS, bodyTimeout: env.LLM_API_TIMEOUT_MS });
+
+export async function callLlmGenerate(prompt: string, jsonFormat: unknown, llm: LlmCall): Promise<unknown> {
+  let response: Awaited<ReturnType<typeof undiciFetch>>;
   try {
-    response = await fetch(env.LLM_API_URL, {
+    response = await undiciFetch(env.LLM_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt,
-        provider: env.LLM_PROVIDER,
-        model: env.LLM_MODEL,
+        provider: llm.provider,
+        model: llm.model,
         jsonFormat,
+        serviceTier: llm.serviceTier,
       }),
+      dispatcher: llmAgent,
     });
   } catch (err: unknown) {
     throw new Error(
@@ -68,6 +169,11 @@ export async function callLlmGenerate(prompt: string, jsonFormat: unknown): Prom
 
   if (!response.ok) {
     const errorText = await response.text();
+    if (response.status === 422 && errorText.includes('OUTPUT_TRUNCATED')) {
+      throw new Error(
+        `The LLM response was cut off at the output token limit of ${formatLlmSpec(llm)}, so it was lost. Ask for fewer words or definitions per request. (${errorText})`
+      );
+    }
     throw new Error(`LLM API error (${response.status}): ${errorText}`);
   }
 
@@ -78,7 +184,128 @@ export async function callLlmGenerate(prompt: string, jsonFormat: unknown): Prom
   return json.data;
 }
 
-export async function fetchDefinitionsFromDefiner(text: string, language: string): Promise<string[]> {
+type BatchRequestResult = { data: unknown } | { error: string };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Runs the requests as one batch job of the provider (half price; may take up to ~24 h) and
+ * waits for it, polling every LLM_BATCH_POLL_INTERVAL_MS. Results follow the request order.
+ */
+export async function runLlmBatch(
+  llm: LlmSpec,
+  requests: LlmRequest[],
+  log: (message: string) => void
+): Promise<BatchRequestResult[]> {
+  const created = await fetch(env.LLM_BATCHES_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: llm.provider, model: llm.model, requests }),
+  });
+  if (!created.ok) {
+    throw new Error(`LLM batch creation failed for ${formatLlmSpec(llm)} (${created.status}): ${await created.text()}`);
+  }
+  const { id } = (await created.json()) as { id: string };
+  const startedAt = Date.now();
+  log(`Batch job ${id} with ${requests.length} request(s) submitted to ${formatLlmSpec(llm)}; waiting for it...`);
+
+  for (;;) {
+    await sleep(env.LLM_BATCH_POLL_INTERVAL_MS);
+    const statusUrl = `${env.LLM_BATCHES_API_URL}/${encodeURIComponent(id)}?${new URLSearchParams({ provider: llm.provider })}`;
+    const response = await fetch(statusUrl);
+    if (!response.ok) {
+      throw new Error(`LLM batch status failed for ${id} (${response.status}): ${await response.text()}`);
+    }
+    const status = (await response.json()) as
+      | { state: 'running' }
+      | { state: 'succeeded'; results: BatchRequestResult[] }
+      | { state: 'failed'; error: string };
+    const minutes = Math.round((Date.now() - startedAt) / 60000);
+    if (status.state === 'failed') {
+      throw new Error(`LLM batch ${id} failed after ${minutes} min: ${status.error}`);
+    }
+    if (status.state === 'succeeded') {
+      log(`Batch job ${id} finished after ${minutes} min.`);
+      return status.results;
+    }
+    log(`Batch job ${id} still running (${minutes} min)...`);
+  }
+}
+
+/** Most tokens the model may produce in one response, as reported by its provider. */
+export async function fetchModelOutputTokenLimit(llm: LlmSpec): Promise<number> {
+  const url = `${env.LLM_MODELS_API_URL}?${new URLSearchParams({ provider: llm.provider, model: llm.model })}`;
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (err: unknown) {
+    throw new Error(`Failed to connect to LLM service at ${env.LLM_MODELS_API_URL}: ${getErrorMessage(err)}.`);
+  }
+  if (!response.ok) {
+    throw new Error(`LLM model info error for ${formatLlmSpec(llm)} (${response.status}): ${await response.text()}`);
+  }
+  const json = (await response.json()) as { outputTokenLimit?: unknown };
+  if (typeof json.outputTokenLimit !== 'number' || json.outputTokenLimit <= 0) {
+    throw new Error(`LLM service reported no output token limit for ${formatLlmSpec(llm)}.`);
+  }
+  return json.outputTokenLimit;
+}
+
+/**
+ * Rough output size of one dictionary entry, used only to split single-request generation
+ * into requests that fit the model's output limit. Measured on Gemini tokenization: an
+ * English definition is ~20 tokens and a translation ~27 (Cyrillic/CJK cost more than Latin),
+ * plus the JSON keys and quotes around each.
+ */
+const ESTIMATED_TOKENS = { word: 15, definition: 30, translation: 35 } as const;
+/** Share of the output limit a request is planned to fill: the estimate is rough, a cut-off response is lost. */
+const OUTPUT_BUDGET_SHARE = 0.6;
+
+export function estimateDictionaryTokensPerWord(maxDefinitions: number, translationLanguagesCount: number): number {
+  return (
+    ESTIMATED_TOKENS.word +
+    maxDefinitions * (ESTIMATED_TOKENS.definition + translationLanguagesCount * ESTIMATED_TOKENS.translation)
+  );
+}
+
+export interface DictionaryRequestPlan {
+  tokensPerWord: number;
+  outputTokenLimit: number;
+  wordsPerRequest: number;
+}
+
+/** How many words one single-request call may ask for; throws when even one word does not fit. */
+export function planDictionaryRequests(options: {
+  maxDefinitions: number;
+  translationLanguagesCount: number;
+  outputTokenLimit: number;
+  llm: LlmSpec;
+}): DictionaryRequestPlan {
+  const { maxDefinitions, translationLanguagesCount, outputTokenLimit, llm } = options;
+  const tokensPerWord = estimateDictionaryTokensPerWord(maxDefinitions, translationLanguagesCount);
+  const budget = Math.floor(outputTokenLimit * OUTPUT_BUDGET_SHARE);
+  const wordsPerRequest = Math.floor(budget / tokensPerWord);
+  if (wordsPerRequest < 1) {
+    throw new Error(
+      `One word with ${maxDefinitions} definition(s) translated into ${translationLanguagesCount} language(s) needs ~${tokensPerWord} output tokens, ` +
+        `more than the ${budget} planned per request for ${formatLlmSpec(llm)} (output limit ${outputTokenLimit}). ` +
+        'Lower --definitions-max-count or the number of --translation-language values.'
+    );
+  }
+  return { tokensPerWord, outputTokenLimit, wordsPerRequest };
+}
+
+/** Drops a word below the minimum (null) and trims it down to the maximum. */
+function applyDefinitionsCount<T>(definitions: T[], count: DefinitionsCount | undefined): T[] | null {
+  if (count?.min !== undefined && definitions.length < count.min) return null;
+  return count?.max !== undefined ? definitions.slice(0, count.max) : definitions;
+}
+
+export async function fetchDefinitionsFromDefiner(
+  text: string,
+  language: string,
+  definer: DefinerService
+): Promise<string[]> {
   let response: Response;
   try {
     response = await fetch(env.DEFINER_API_URL, {
@@ -88,7 +315,8 @@ export async function fetchDefinitionsFromDefiner(text: string, language: string
         language,
         text,
         texts: [text],
-        definerApp: env.DEFINER_APP_TYPE,
+        definerApp: definer.app,
+        llm: definer.llm,
       }),
     });
   } catch (err: unknown) {
@@ -116,7 +344,8 @@ export async function fetchDefinitionsFromDefiner(text: string, language: string
 
 export async function fetchDefinitionsBatchFromDefiner(
   texts: string[],
-  language: string
+  language: string,
+  definer: DefinerService
 ): Promise<string[][]> {
   if (texts.length === 0) return [];
 
@@ -128,7 +357,8 @@ export async function fetchDefinitionsBatchFromDefiner(
       body: JSON.stringify({
         language,
         texts,
-        definerApp: env.DEFINER_APP_TYPE,
+        definerApp: definer.app,
+        llm: definer.llm,
       }),
     });
   } catch (err: unknown) {
@@ -170,8 +400,9 @@ export async function fetchTranslationsFromTranslator(options: {
   texts: string[];
   sourceLanguage: LanguageCode;
   targetLanguage: LanguageCode;
+  translator: TranslatorService;
 }): Promise<string[]> {
-  const { texts, sourceLanguage, targetLanguage } = options;
+  const { texts, sourceLanguage, targetLanguage, translator } = options;
   if (texts.length === 0) return [];
 
   let response: Response;
@@ -183,7 +414,8 @@ export async function fetchTranslationsFromTranslator(options: {
         sourceLanguage,
         targetLanguage,
         texts,
-        translatorApp: env.TRANSLATOR_APP_TYPE,
+        translatorApp: translator.app,
+        llm: translator.llm,
       }),
     });
   } catch (err: unknown) {
@@ -207,31 +439,48 @@ export async function fetchTranslationsFromTranslator(options: {
   return json.translations;
 }
 
+/** The part of a word-list prompt that says which words to pick: language, count, level, theme. */
+function describeWordSelection(options: { language: string; level?: string; theme?: string; count: number }): string {
+  const { language, level, theme, count } = options;
+  if (level && theme) {
+    return `exactly ${count} unique words in language "${language}" related to the theme/topic "${theme}" strictly for CEFR proficiency level "${level}". Only include words that specifically belong to level "${level}". Do NOT include words from lower levels or higher levels.`;
+  }
+  if (level) {
+    return `exactly ${count} unique words in language "${language}" strictly for CEFR proficiency level "${level}". Only include words that specifically belong to level "${level}". Do NOT include words from lower levels (such as A1, A2, B1) or higher levels (such as C1, C2).`;
+  }
+  if (theme) {
+    return `exactly ${count} common unique words in language "${language}" related to the theme/topic "${theme}".`;
+  }
+  return `exactly ${count} common unique words in language "${language}".`;
+}
+
+/**
+ * Words the LLM must not return. Words of the preset being updated are all listed: they are
+ * what the preset already has. Other excluded words (from this run or earlier presets of the
+ * same CLI run) are capped to the most recent 100 to keep the prompt small.
+ */
+function describeExcludedWords(excludedWords: string[], presetWords: string[]): string {
+  const presetSet = new Set(presetWords);
+  const recentExcluded = excludedWords.filter((w) => !presetSet.has(w)).slice(-100);
+  const all = [...presetWords, ...recentExcluded];
+  if (all.length === 0) return '';
+  return ` Do not include any of the following words: ${all.join(', ')}.`;
+}
+
 export async function fetchWordsFromLLM(options: {
   language: string;
   level?: string;
   theme?: string;
   count: number;
   excludedWords?: string[];
+  /** Words already in the preset being updated; all of them are excluded. */
+  presetWords?: string[];
+  llm: LlmCall;
 }): Promise<string[]> {
-  const { language, level, theme, count, excludedWords = [] } = options;
+  const { excludedWords = [], presetWords = [], llm } = options;
 
-  let prompt: string;
-  if (level && theme) {
-    prompt = `Generate a list of exactly ${count} unique words in language "${language}" related to the theme/topic "${theme}" strictly for CEFR proficiency level "${level}". Only include words that specifically belong to level "${level}". Do NOT include words from lower levels or higher levels.`;
-  } else if (level) {
-    prompt = `Generate a list of exactly ${count} unique words in language "${language}" strictly for CEFR proficiency level "${level}". Only include words that specifically belong to level "${level}". Do NOT include words from lower levels (such as A1, A2, B1) or higher levels (such as C1, C2).`;
-  } else if (theme) {
-    prompt = `Generate a list of exactly ${count} common unique words in language "${language}" related to the theme/topic "${theme}".`;
-  } else {
-    prompt = `Generate a list of exactly ${count} common unique words in language "${language}".`;
-  }
-
-  if (excludedWords.length > 0) {
-    const recentExcluded = excludedWords.slice(-100);
-    prompt += ` Do not include any of the following words: ${recentExcluded.join(', ')}.`;
-  }
-
+  let prompt = `Generate a list of ${describeWordSelection(options)}`;
+  prompt += describeExcludedWords(excludedWords, presetWords);
   prompt += ' Return only words as lowercase strings.';
 
   const jsonFormat = {
@@ -246,7 +495,7 @@ export async function fetchWordsFromLLM(options: {
     required: ['words'],
   };
 
-  const data = await callLlmGenerate(prompt, jsonFormat);
+  const data = await callLlmGenerate(prompt, jsonFormat, llm);
   const words = isRecord(data) && Array.isArray(data.words) ? data.words : [];
 
   return words
@@ -263,6 +512,8 @@ export interface FilterDefinitionsBatchOptions {
   language: string;
   items: WordDefinitionsItem[];
   level?: string;
+  definitions?: DefinitionsCount;
+  llm: LlmCall;
 }
 
 export interface FilteredWordResult {
@@ -270,10 +521,21 @@ export interface FilteredWordResult {
   filteredDefinitions: string[];
 }
 
+/** Rejects empty definitions and ones that are just "***" / "a ***" with no descriptive content. */
+function isInformativeDefinition(definition: string): boolean {
+  if (definition.length === 0) return false;
+  const stripped = definition
+    .replace(/\*\*\*/g, '')
+    .replace(/^(a|an|the|to)\s+/i, '')
+    .replace(/[.,!?;:"'()\s]/g, '')
+    .trim();
+  return stripped.length > 0;
+}
+
 export async function filterDefinitionsBatchWithLLM(
   options: FilterDefinitionsBatchOptions
 ): Promise<FilteredWordResult[]> {
-  const { language, items, level } = options;
+  const { language, items, level, definitions, llm } = options;
   const validItems = items.filter(
     (item) => item.definitions.length > 0 && item.word.trim().length > 0
   );
@@ -289,6 +551,8 @@ export async function filterDefinitionsBatchWithLLM(
       language,
       items: chunkItems,
       level,
+      definitions,
+      llm,
     });
     allResults.push(...chunkResults);
   }
@@ -296,10 +560,16 @@ export async function filterDefinitionsBatchWithLLM(
   return allResults;
 }
 
+const MASKING_RULES = (level: string | undefined) =>
+  `Fix tautological or word-as-definition entries: Especially for beginner levels (such as A0 or A1), raw definitions from dictionaries often consist merely of the word itself (e.g. word "dog" -> definition "dog", word "yes" -> definition "yes"), a circular tautology, or a trivial phrase where masking the target word leaves only "***" (e.g. "***", "a ***", "to ***"). You MUST detect such unhelpful definitions and FIX them by rewriting them into simple, clear, informative explanations suitable for learners at level ${level ? `"${level}"` : 'of this course'}. Describe what the object, action, or concept is (e.g. for "dog", explain it is a common domestic animal that barks; for "cat", a small pet that meows; for "water", a clear liquid that people drink) using simple language.`;
+
+const MASK_TARGET_WORD_RULE =
+  'Mask the target word: In the text of each definition, you MUST replace any occurrence of that specific target word (case-insensitive, including compound expressions like "hot dog" -> "hot ***", inflections, and plurals) with three asterisks: "***". Do not reveal the target word itself in the definition text. A definition must NEVER be just "***" or contain only placeholder asterisks without an informative explanation.';
+
 async function filterDefinitionsChunkWithLLM(
   options: FilterDefinitionsBatchOptions
 ): Promise<FilteredWordResult[]> {
-  const { language, items: validItems, level } = options;
+  const { language, items: validItems, level, definitions, llm } = options;
   if (validItems.length === 0) return [];
 
   let prompt = `You are an expert language teacher and lexicographer.\n`;
@@ -314,9 +584,13 @@ async function filterDefinitionsChunkWithLLM(
   } else {
     prompt += `1. Filter and verify suitability: For each word, keep valid, meaningful definitions for the target word.\n`;
   }
-  prompt += `2. Fix tautological or word-as-definition entries: Especially for beginner levels (such as A0 or A1), raw definitions from dictionaries often consist merely of the word itself (e.g. word "dog" -> definition "dog", word "yes" -> definition "yes"), a circular tautology, or a trivial phrase where masking the target word leaves only "***" (e.g. "***", "a ***", "to ***"). You MUST detect such unhelpful definitions and FIX them by rewriting them into simple, clear, informative explanations suitable for learners at level ${level ? `"${level}"` : 'of this course'}. Describe what the object, action, or concept is (e.g. for "dog", explain it is a common domestic animal that barks; for "cat", a small pet that meows; for "water", a clear liquid that people drink) using simple language.\n`;
-  prompt += `3. Mask the target word: In the text of each kept or rewritten definition, you MUST replace any occurrence of that specific target word (case-insensitive, including compound expressions like "hot dog" -> "hot ***", inflections, and plurals) with three asterisks: "***". Do not reveal the target word itself in the definition text. A definition must NEVER be just "***" or contain only placeholder asterisks without an informative explanation.\n\n`;
-  prompt += `Return a JSON object with a "results" array where each object has "word" and "filteredDefinitions". If no definitions match for a word, return an empty array for that word.`;
+  prompt += `2. ${MASKING_RULES(level)}\n`;
+  prompt += `3. ${MASK_TARGET_WORD_RULE}\n`;
+  const definitionsCount = describeDefinitionsCount(definitions);
+  if (definitionsCount) {
+    prompt += `4. Keep ${definitionsCount} definition(s) per word, choosing the most useful ones. If a word cannot get ${definitionsCount} good definitions, return an empty array for it.\n`;
+  }
+  prompt += `\nReturn a JSON object with a "results" array where each object has "word" and "filteredDefinitions". If no definitions match for a word, return an empty array for that word.`;
 
   const jsonFormat = {
     type: 'object',
@@ -340,7 +614,7 @@ async function filterDefinitionsChunkWithLLM(
     required: ['results'],
   };
 
-  const data = await callLlmGenerate(prompt, jsonFormat);
+  const data = await callLlmGenerate(prompt, jsonFormat, llm);
 
   let rawResults: unknown[] = [];
   if (isRecord(data) && Array.isArray(data.results)) {
@@ -371,16 +645,7 @@ async function filterDefinitionsChunkWithLLM(
 
     const filteredDefinitions = rawDefs
       .map((d: unknown) => String(d ?? '').trim())
-      .filter((d: string) => {
-        if (d.length === 0) return false;
-        // Ensure the definition is not just "***" or "***." or "A ***" with no descriptive content
-        const stripped = d
-          .replace(/\*\*\*/g, '')
-          .replace(/^(a|an|the|to)\s+/i, '')
-          .replace(/[.,!?;:"'()\s]/g, '')
-          .trim();
-        return stripped.length > 0;
-      });
+      .filter(isInformativeDefinition);
 
     return {
       word: item.word,
@@ -394,23 +659,242 @@ export async function filterDefinitionsWithLLM(options: {
   word: string;
   definitions: string[];
   level?: string;
+  llm: LlmCall;
 }): Promise<string[]> {
-  const { language, word, definitions, level } = options;
+  const { language, word, definitions, level, llm } = options;
   if (definitions.length === 0) return [];
 
   const results = await filterDefinitionsBatchWithLLM({
     language,
     level,
     items: [{ word, definitions }],
+    llm,
   });
 
   return results[0]?.filteredDefinitions ?? [];
+}
+
+export interface PresetDefItem {
+  text: string;
+  translations: Record<string, string>;
+}
+
+export interface PresetWordItem {
+  word: string;
+  definitions: PresetDefItem[];
+}
+
+/**
+ * Asks the LLM for a ready-made dictionary in one request: words with level-appropriate,
+ * masked definitions and their translations into every target language. Every entry is
+ * validated against WordDefinitionPresetBodySchema; entries that fail are dropped, and so
+ * are definitions that are uninformative or miss a translation.
+ */
+export interface DictionaryRequestOptions {
+  language: string;
+  level?: string;
+  theme?: string;
+  count: number;
+  excludedWords?: string[];
+  /** Words already in the preset being updated; all of them are excluded. */
+  presetWords?: string[];
+  targetLanguages: string[];
+  definitions?: DefinitionsCount;
+}
+
+export interface LlmRequest {
+  prompt: string;
+  jsonFormat: Record<string, unknown>;
+}
+
+export async function fetchDictionaryFromLLM(
+  options: DictionaryRequestOptions & { llm: LlmCall; onDiscard?: (message: string) => void }
+): Promise<PresetWordItem[]> {
+  const { prompt, jsonFormat } = buildDictionaryRequest(options);
+  const data = await callLlmGenerate(prompt, jsonFormat, options.llm);
+  return parseDictionaryEntries(data, options, options.onDiscard ?? (() => {}));
+}
+
+export function buildDictionaryRequest(options: DictionaryRequestOptions): LlmRequest {
+  const { language, level, targetLanguages, excludedWords = [], presetWords = [], definitions: definitionsCount } = options;
+  const countText = describeDefinitionsCount(definitionsCount);
+
+  let prompt = `You are an expert language teacher and lexicographer.\n`;
+  prompt += `Build a learner's dictionary of ${describeWordSelection(options)}`;
+  prompt += describeExcludedWords(excludedWords, presetWords);
+  prompt += `\n\nFor each word:\n`;
+  prompt += `1. Write the word itself in lowercase.\n`;
+  const howMany = countText ? `${countText} definition(s)` : 'definitions';
+  prompt += level
+    ? `2. Give ${howMany} in language "${language}" for the senses of the word that strictly match CEFR level "${level}". Each definition must be written in simple language suitable for a "${level}" learner.\n`
+    : `2. Give ${howMany} in language "${language}" for the most common senses of the word, written in simple language.\n`;
+  prompt += `3. ${MASKING_RULES(level)}\n`;
+  prompt += `4. ${MASK_TARGET_WORD_RULE}\n`;
+  if (targetLanguages.length > 0) {
+    prompt += `5. Translate every definition (keeping "***" in place of the target word) into each of these languages: ${targetLanguages.join(', ')}. Put them into "translations" keyed by language code.\n`;
+  }
+
+  const translationsSchema = {
+    type: 'object',
+    properties: Object.fromEntries(targetLanguages.map((lang) => [lang, { type: 'string' }])),
+    required: targetLanguages,
+  };
+
+  const jsonFormat = {
+    type: 'object',
+    properties: {
+      words: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            word: { type: 'string' },
+            definitions: {
+              type: 'array',
+              ...(definitionsCount?.min !== undefined ? { minItems: definitionsCount.min } : {}),
+              ...(definitionsCount?.max !== undefined ? { maxItems: definitionsCount.max } : {}),
+              items: {
+                type: 'object',
+                properties: {
+                  text: {
+                    type: 'string',
+                    description: 'Informative definition with the target word replaced by *** (must never be just "***")',
+                  },
+                  translations: translationsSchema,
+                },
+                required: ['text', 'translations'],
+              },
+            },
+          },
+          required: ['word', 'definitions'],
+        },
+      },
+    },
+    required: ['words'],
+  };
+
+  return { prompt, jsonFormat };
+}
+
+/** Validates the LLM's dictionary and keeps only complete, informative entries. */
+export function parseDictionaryEntries(
+  data: unknown,
+  options: Pick<DictionaryRequestOptions, 'targetLanguages' | 'definitions'>,
+  discard: (message: string) => void
+): PresetWordItem[] {
+  const { targetLanguages, definitions: definitionsCount } = options;
+  const countText = describeDefinitionsCount(definitionsCount);
+  const rawWords = isRecord(data) && Array.isArray(data.words) ? data.words : [];
+  const entrySchema = WordDefinitionPresetBodySchema.element;
+
+  const result: PresetWordItem[] = [];
+  for (const rawEntry of rawWords) {
+    const parsed = entrySchema.safeParse(rawEntry);
+    if (!parsed.success) {
+      discard(`Discarding malformed dictionary entry ${JSON.stringify(rawEntry)}: ${parsed.error.issues[0]?.message}`);
+      continue;
+    }
+
+    const word = parsed.data.word.toLowerCase();
+    const definitions: PresetDefItem[] = [];
+    for (const def of parsed.data.definitions) {
+      const text = typeof def === 'string' ? def : def.text;
+      const translations = typeof def === 'string' ? {} : (def.translations ?? {});
+      if (!isInformativeDefinition(text)) {
+        discard(`Discarding uninformative definition "${text}" for "${word}".`);
+        continue;
+      }
+      const missing = targetLanguages.filter((lang) => !translations[lang]?.trim());
+      if (missing.length > 0) {
+        discard(`Discarding definition "${text}" for "${word}": no translation to ${missing.join(', ')}.`);
+        continue;
+      }
+      definitions.push({
+        text,
+        translations: Object.fromEntries(targetLanguages.map((lang) => [lang, translations[lang].trim()])),
+      });
+    }
+
+    if (definitions.length === 0) {
+      discard(`No usable definitions for "${word}". Discarding.`);
+      continue;
+    }
+    const counted = applyDefinitionsCount(definitions, definitionsCount);
+    if (!counted) {
+      discard(`Only ${definitions.length} usable definition(s) for "${word}", fewer than ${countText}. Discarding.`);
+      continue;
+    }
+    result.push({ word, definitions: counted });
+  }
+
+  return result;
+}
+
+/** Fills in translations that definitions are missing, one Translator call per target language. */
+async function translateMissingDefinitions(options: {
+  items: PresetWordItem[];
+  language: LanguageCode;
+  targetLanguages: LanguageCode[];
+  translator: TranslatorService;
+  log: (message: string) => void;
+}): Promise<void> {
+  const { items, language, targetLanguages, translator, log } = options;
+
+  for (const targetLang of targetLanguages) {
+    const missingList = Array.from(
+      new Set(
+        items.flatMap((item) =>
+          item.definitions.filter((d) => d.text && !d.translations[targetLang]).map((d) => d.text)
+        )
+      )
+    );
+    if (missingList.length === 0) continue;
+
+    log(`[${language} -> ${targetLang}] Translating ${missingList.length} definition(s)...`);
+    const translations = await fetchTranslationsFromTranslator({
+      texts: missingList,
+      sourceLanguage: language,
+      targetLanguage: targetLang,
+      translator,
+    });
+
+    const transMap = new Map<string, string>();
+    missingList.forEach((text, i) => {
+      transMap.set(text, translations[i]);
+    });
+
+    for (const item of items) {
+      for (const def of item.definitions) {
+        const translated = transMap.get(def.text);
+        if (!def.translations[targetLang] && translated) {
+          def.translations[targetLang] = translated;
+        }
+      }
+    }
+  }
 }
 
 export async function generatePreset(options: GeneratePresetOptions): Promise<PresetDto> {
   const log = options.onProgress || (() => {});
   const language = options.language;
   const theme = options.theme?.trim();
+  const singleRequest = options.singleRequest === true;
+  const batch = options.batch === true;
+  if (batch && !singleRequest) {
+    throw new Error('Batch mode works only with single-request generation (--single-request).');
+  }
+  // Batch jobs are already half price; Flex applies to synchronous requests only
+  const flex = options.flex === true && !batch;
+  const services = resolvePresetServices(options.services, flex);
+  const definitionsCount = options.definitions;
+  const maxDefinitions = definitionsCount?.max;
+
+  if (singleRequest && maxDefinitions === undefined) {
+    // The size of every request is planned from words × definitions × languages
+    throw new Error(
+      'Single-request mode needs an upper bound on definitions per word to size its requests: set --definitions-count or --definitions-max-count.'
+    );
+  }
 
   const wordsCount = options.wordsCount && options.wordsCount > 0 ? options.wordsCount : 100;
   const levels = options.levels && options.levels.length > 0 ? options.levels.map((l) => l.trim().toUpperCase()) : [undefined];
@@ -418,16 +902,17 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
   log(
     `Starting preset generation for language: "${language}", wordsCount: ${wordsCount}, levels: ${
       levels.filter(Boolean).join(', ') || 'none'
-    }${theme ? `, theme: "${theme}"` : ''}`
+    }${theme ? `, theme: "${theme}"` : ''}, mode: ${singleRequest ? 'single request' : 'pipeline'}`
   );
-
-  interface PresetDefItem {
-    text: string;
-    translations: Record<string, string>;
+  for (const line of describePresetServices(services, singleRequest, batch)) {
+    log(`  ${line}`);
   }
-  interface PresetWordItem {
-    word: string;
-    definitions: PresetDefItem[];
+  for (const warning of flexWarnings(services, singleRequest, flex)) {
+    log(`WARNING: ${warning}`);
+  }
+  const definitionsText = describeDefinitionsCount(definitionsCount);
+  if (definitionsText) {
+    log(`  definitions per word: ${definitionsText}`);
   }
 
   // Determine target translation languages
@@ -439,9 +924,34 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
       : (SUPPORTED_LANGUAGES as readonly LanguageCode[]).filter((l) => l !== language);
   const targetLanguages: LanguageCode[] = Array.from(new Set(rawTargetLanguages));
 
+  let requestPlan: DictionaryRequestPlan | undefined;
+  if (singleRequest && maxDefinitions !== undefined) {
+    requestPlan = planDictionaryRequests({
+      maxDefinitions,
+      translationLanguagesCount: targetLanguages.length,
+      outputTokenLimit: await fetchModelOutputTokenLimit(services.dictionary),
+      llm: services.dictionary,
+    });
+    const requestsPerLevel = Math.ceil(wordsCount / requestPlan.wordsPerRequest);
+    log(
+      `  request size: ~${requestPlan.tokensPerWord} output tokens per word, model output limit ${requestPlan.outputTokenLimit} → ` +
+        `up to ${requestPlan.wordsPerRequest} word(s) per request, at least ${requestsPerLevel} request(s) per level` +
+        (batch ? ' (sent as batch jobs)' : '')
+    );
+    if (requestsPerLevel > 1 && !batch) {
+      throw new Error(
+        `${wordsCount} words × ${maxDefinitions} definition(s) × ${targetLanguages.length} translation language(s) need ~${
+          requestPlan.tokensPerWord * wordsCount
+        } output tokens, more than one response of ${formatLlmSpec(services.dictionary)} can hold safely ` +
+          `(${requestPlan.wordsPerRequest} word(s) per request). Run with --batch to send ${requestsPerLevel} requests as one batch job, ` +
+          'or ask for fewer words, definitions or translation languages.'
+      );
+    }
+  }
+
   // If presetId is specified, verify it exists and load existing words & definitions
   let existingPreset: Preset | null = null;
-  const existingWordMap = new Map<string, Set<string>>(); // lowercase word -> Set of lowercase definitions
+  const existingWords = new Set<string>(); // lowercase words already in the preset being updated
   const existingBodyList: PresetWordItem[] = [];
 
   if (options.presetId) {
@@ -485,16 +995,18 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
               }
             }
           }
-          existingWordMap.set(w, new Set(defs.map((d) => d.text.toLowerCase())));
+          existingWords.add(w);
           existingBodyList.push({ word: item.word.trim(), definitions: defs });
         }
       }
     }
-    log(`Loaded existing preset #${options.presetId} with ${existingWordMap.size} word(s).`);
+    log(
+      `Loaded existing preset #${options.presetId} with ${existingWords.size} word(s); they are excluded from the LLM requests.`
+    );
   }
 
-  // Global map of words collected during this entire run: word -> definitions array
-  const runCollectedWords = new Map<string, string[]>();
+  // Global map of words collected during this entire run: word -> definitions
+  const runCollectedWords = new Map<string, PresetDefItem[]>();
   const globalExcludedWords = new Set<string>();
 
   if (options.excludedWords) {
@@ -504,133 +1016,165 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
     }
   }
 
+  const isExcludedByCaller = (normalizedWord: string): boolean => {
+    if (!options.excludedWords) return false;
+    return options.excludedWords instanceof Set
+      ? options.excludedWords.has(normalizedWord)
+      : options.excludedWords.includes(normalizedWord);
+  };
+
+  const presetWords = Array.from(existingWords);
+
+  const isCandidateWord = (normalized: string, levelCollected: Map<string, PresetDefItem[]>): boolean => {
+    if (!normalized) return false;
+    if (existingWords.has(normalized)) return false;
+    if (globalExcludedWords.has(normalized)) return false;
+    if (levelCollected.has(normalized)) return false;
+    if (runCollectedWords.has(normalized)) return false;
+    return true;
+  };
+
   for (const level of levels) {
     const levelLabel = level ? `Level ${level}` : 'General';
     log(`\n--- Collecting ${wordsCount} words for ${levelLabel}${theme ? ` (Theme: ${theme})` : ''} ---`);
 
-    const levelCollectedWords = new Map<string, string[]>();
+    const levelCollectedWords = new Map<string, PresetDefItem[]>();
     let emptyBatchCount = 0;
 
     while (levelCollectedWords.size < wordsCount) {
       const needed = wordsCount - levelCollectedWords.size;
-      const batchCount = Math.min(Math.max(needed, 5), 50);
+      let candidates: PresetWordItem[];
 
-      log(`[${levelLabel}] Requesting batch of ${batchCount} words from LLM (collected so far: ${levelCollectedWords.size}/${wordsCount})...`);
+      if (requestPlan && batch) {
+        const plan = requestPlan;
+        const sizes = Array.from({ length: Math.ceil(needed / plan.wordsPerRequest) }, (_, i) =>
+          Math.min(plan.wordsPerRequest, needed - i * plan.wordsPerRequest)
+        );
+        log(
+          `[${levelLabel}] Requesting ${needed} word(s) in a batch of ${sizes.length} request(s) (collected so far: ${levelCollectedWords.size}/${wordsCount})...`
+        );
+        const requestOptions = sizes.map((count) => ({
+          language,
+          level,
+          theme,
+          count,
+          excludedWords: Array.from(globalExcludedWords),
+          presetWords,
+          targetLanguages,
+          definitions: definitionsCount,
+        }));
+        const results = await runLlmBatch(services.dictionary, requestOptions.map(buildDictionaryRequest), (msg) =>
+          log(`[${levelLabel}] ${msg}`)
+        );
+        const entries: PresetWordItem[] = [];
+        results.forEach((result, i) => {
+          if ('error' in result) {
+            log(`[${levelLabel}] Batch request ${i + 1}/${results.length} failed: ${result.error}`);
+            return;
+          }
+          entries.push(...parseDictionaryEntries(result.data, requestOptions[i], (msg) => log(`[${levelLabel}] ${msg}`)));
+        });
+        candidates = entries.filter((entry) => isCandidateWord(entry.word, levelCollectedWords));
+        for (const entry of entries) {
+          globalExcludedWords.add(entry.word);
+        }
+      } else if (requestPlan) {
+        const requestCount = Math.min(needed, requestPlan.wordsPerRequest);
+        log(
+          `[${levelLabel}] Requesting dictionary of ${requestCount} word(s) with definitions and translations in one LLM request (collected so far: ${levelCollectedWords.size}/${wordsCount})...`
+        );
+        const entries = await fetchDictionaryFromLLM({
+          language,
+          level,
+          theme,
+          count: requestCount,
+          excludedWords: Array.from(globalExcludedWords),
+          presetWords,
+          targetLanguages,
+          definitions: definitionsCount,
+          llm: services.dictionary,
+          onDiscard: (msg) => log(`[${levelLabel}] ${msg}`),
+        });
+        candidates = entries.filter((entry) => isCandidateWord(entry.word, levelCollectedWords));
+        for (const entry of entries) {
+          globalExcludedWords.add(entry.word);
+        }
+      } else {
+        const batchCount = Math.min(Math.max(needed, 5), 50);
+        log(`[${levelLabel}] Requesting batch of ${batchCount} words from LLM (collected so far: ${levelCollectedWords.size}/${wordsCount})...`);
 
-      const wordsFromLlm = await fetchWordsFromLLM({
-        language,
-        level,
-        theme,
-        count: batchCount,
-        excludedWords: Array.from(globalExcludedWords),
-      });
+        const wordsFromLlm = await fetchWordsFromLLM({
+          language,
+          level,
+          theme,
+          count: batchCount,
+          excludedWords: Array.from(globalExcludedWords),
+          presetWords,
+          llm: services.words,
+        });
 
-      const newWords = wordsFromLlm.filter((w) => {
-        const normalized = w.trim().toLowerCase();
-        if (!normalized) return false;
-        if (options.presetId && existingWordMap.has(normalized)) return true;
-        if (globalExcludedWords.has(normalized)) return false;
-        if (levelCollectedWords.has(normalized)) return false;
-        if (runCollectedWords.has(normalized)) return false;
-        return true;
-      });
+        const newWords = wordsFromLlm.filter((w) => isCandidateWord(w.trim().toLowerCase(), levelCollectedWords));
+        for (const word of wordsFromLlm) {
+          globalExcludedWords.add(word);
+        }
 
-      if (newWords.length === 0) {
+        candidates = await defineAndFilterWords({
+          words: newWords,
+          language,
+          level,
+          levelLabel,
+          services,
+          definitions: definitionsCount,
+          log,
+        });
+      }
+
+      if (candidates.length === 0) {
         emptyBatchCount++;
         if (emptyBatchCount >= 5) {
           log(`[${levelLabel}] Warning: LLM returned no new words after 5 attempts. Stopping collection for this level.`);
           break;
         }
-      } else {
-        emptyBatchCount = 0;
+        continue;
       }
+      emptyBatchCount = 0;
 
-      for (const word of wordsFromLlm) {
-        globalExcludedWords.add(word);
-      }
+      for (const { word, definitions } of candidates) {
+        const normalizedWord = word.trim().toLowerCase();
 
-      log(`[${levelLabel}] Fetching definitions for ${newWords.length} candidate word(s)...`);
-      const rawDefinitionsBatch = await fetchDefinitionsBatchFromDefiner(newWords, language);
-
-      const candidateBatch: WordDefinitionsItem[] = [];
-      newWords.forEach((word, idx) => {
-        const rawDefinitions = rawDefinitionsBatch[idx];
-        if (!rawDefinitions || rawDefinitions.length === 0) {
-          log(`[${levelLabel}] No definitions found for "${word}". Discarding.`);
-          return;
+        if (existingWords.has(normalizedWord)) {
+          log(`[${levelLabel}] Word "${word}" is already in preset #${options.presetId}. Discarding.`);
+          continue;
         }
-        candidateBatch.push({ word, definitions: rawDefinitions });
-      });
+        if (isExcludedByCaller(normalizedWord)) {
+          log(`[${levelLabel}] Word "${word}" is in excluded words list. Discarding.`);
+          continue;
+        }
+        if (runCollectedWords.has(normalizedWord) || levelCollectedWords.has(normalizedWord)) {
+          log(`[${levelLabel}] Word "${word}" already collected. Discarding.`);
+          continue;
+        }
 
-      if (candidateBatch.length > 0) {
-        log(
-          `[${levelLabel}] Batch filtering definitions for ${candidateBatch.length} word(s) strictly for level ${
-            level ?? 'general'
-          } and masking target words...`
-        );
-        const batchResults = await filterDefinitionsBatchWithLLM({
-          language,
-          level,
-          items: candidateBatch,
-        });
+        log(`[${levelLabel}] Word "${word}" accepted with ${definitions.length} definition(s).`);
+        levelCollectedWords.set(normalizedWord, definitions);
 
-        for (const { word, filteredDefinitions: filteredDefs } of batchResults) {
-          const normalizedWord = word.trim().toLowerCase();
-          // 4. If no definitions left after filtering, discard word
-          if (!filteredDefs || filteredDefs.length === 0) {
-            log(`[${levelLabel}] No definitions remaining after filtering for "${word}". Discarding.`);
-            continue;
-          }
+        log(`[${levelLabel}] Progress: ${levelCollectedWords.size}/${wordsCount} words collected.`);
 
-          // 5 & 6. If presetId was given and word already in preset, check for new definitions
-          if (options.presetId && existingWordMap.has(normalizedWord)) {
-            const existingDefsSet = existingWordMap.get(normalizedWord) ?? new Set<string>();
-            const newDefs = filteredDefs.filter((d) => !existingDefsSet.has(d.trim().toLowerCase()));
-
-            if (newDefs.length === 0) {
-              log(`[${levelLabel}] Word "${word}" already in preset #${options.presetId} with no new definitions. Discarding.`);
-              continue;
-            }
-
-            log(`[${levelLabel}] Word "${word}" has ${newDefs.length} new definition(s). Keeping.`);
-            levelCollectedWords.set(normalizedWord, newDefs);
-          } else {
-            if (options.excludedWords) {
-              const isExcluded = options.excludedWords instanceof Set
-                ? options.excludedWords.has(normalizedWord)
-                : options.excludedWords.includes(normalizedWord);
-              if (isExcluded) {
-                log(`[${levelLabel}] Word "${word}" is in excluded words list. Discarding.`);
-                continue;
-              }
-            }
-            if (runCollectedWords.has(normalizedWord)) {
-              log(`[${levelLabel}] Word "${word}" already collected. Discarding.`);
-              continue;
-            }
-
-            log(`[${levelLabel}] Word "${word}" accepted with ${filteredDefs.length} definition(s).`);
-            levelCollectedWords.set(normalizedWord, filteredDefs);
-          }
-
-          log(`[${levelLabel}] Progress: ${levelCollectedWords.size}/${wordsCount} words collected.`);
-
-          if (levelCollectedWords.size >= wordsCount) {
-            break;
-          }
+        if (levelCollectedWords.size >= wordsCount) {
+          break;
         }
       }
     }
 
     // Merge level words into runCollectedWords
     for (const [word, defs] of levelCollectedWords.entries()) {
-      if (runCollectedWords.has(word)) {
-        const existing = runCollectedWords.get(word) ?? [];
-        const existingSet = new Set(existing.map((d) => d.toLowerCase()));
+      const existing = runCollectedWords.get(word);
+      if (existing) {
+        const existingSet = new Set(existing.map((d) => d.text.toLowerCase()));
         for (const d of defs) {
-          if (!existingSet.has(d.toLowerCase())) {
+          if (!existingSet.has(d.text.toLowerCase())) {
             existing.push(d);
-            existingSet.add(d.toLowerCase());
+            existingSet.add(d.text.toLowerCase());
           }
         }
       } else {
@@ -641,69 +1185,22 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
 
   log(`\nCollection completed. Total unique words collected in this run: ${runCollectedWords.size}.`);
 
-  // 8. Save preset
+  // Save preset
   if (options.presetId && existingPreset) {
     log(`Updating preset #${options.presetId}...`);
 
-    // Merge runCollectedWords into existingBodyList
-    const existingIndexMap = new Map<string, number>();
-    existingBodyList.forEach((item, index) => {
-      existingIndexMap.set(item.word.toLowerCase(), index);
-    });
-
+    // Words already in the preset were excluded, so every collected word is new: append them
     for (const [word, defs] of runCollectedWords.entries()) {
-      const idx = existingIndexMap.get(word.toLowerCase());
-      if (idx !== undefined) {
-        const currentDefs = existingBodyList[idx].definitions;
-        const currentSet = new Set(currentDefs.map((d) => d.text.toLowerCase()));
-        for (const d of defs) {
-          if (!currentSet.has(d.toLowerCase())) {
-            currentDefs.push({ text: d, translations: {} });
-            currentSet.add(d.toLowerCase());
-          }
-        }
-      } else {
-        existingBodyList.push({
-          word,
-          definitions: defs.map((d) => ({ text: d, translations: {} })),
-        });
-      }
+      existingBodyList.push({ word, definitions: defs });
     }
 
-    // Translate any definitions that are missing translations for targetLanguages
-    if (targetLanguages.length > 0) {
-      for (const targetLang of targetLanguages) {
-        const missingDefs = new Set<string>();
-        for (const item of existingBodyList) {
-          for (const def of item.definitions) {
-            if (!def.translations[targetLang] && def.text) {
-              missingDefs.add(def.text);
-            }
-          }
-        }
-
-        const missingList = Array.from(missingDefs);
-        if (missingList.length > 0) {
-          log(`[${language} -> ${targetLang}] Translating ${missingList.length} definition(s)...`);
-          const translations = await fetchTranslationsFromTranslator({
-            texts: missingList,
-            sourceLanguage: language,
-            targetLanguage: targetLang,
-          });
-
-          const transMap = new Map<string, string>();
-          missingList.forEach((text, i) => {transMap.set(text, translations[i] || '')});
-
-          for (const item of existingBodyList) {
-            for (const def of item.definitions) {
-              if (!def.translations[targetLang] && transMap.has(def.text)) {
-                def.translations[targetLang] = transMap.get(def.text) ?? '';
-              }
-            }
-          }
-        }
-      }
-    }
+    await translateMissingDefinitions({
+      items: existingBodyList,
+      language,
+      targetLanguages,
+      translator: services.translator,
+      log,
+    });
 
     const updated = await prisma.preset.update({
       where: { id: options.presetId },
@@ -716,78 +1213,105 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
 
     log(`Preset #${options.presetId} successfully updated with ${existingBodyList.length} total words.`);
     return formatPreset(updated);
-  } else {
-    log(`Creating new preset for language "${language}"...`);
-
-    const allUniqueDefTexts = Array.from(
-      new Set(
-        Array.from(runCollectedWords.values()).flat()
-      )
-    ).filter((t) => t.length > 0);
-
-    const translationsByLang = new Map<string, Map<string, string>>();
-    for (const targetLang of targetLanguages) {
-      translationsByLang.set(targetLang, new Map<string, string>());
-    }
-
-    if (allUniqueDefTexts.length > 0 && targetLanguages.length > 0) {
-      log(
-        `\nTranslating ${allUniqueDefTexts.length} definition(s) from "${language}" to ${targetLanguages.length} language(s): [${targetLanguages.join(', ')}]...`
-      );
-
-      for (const targetLang of targetLanguages) {
-        log(`[${language} -> ${targetLang}] Translating ${allUniqueDefTexts.length} definition(s)...`);
-        const translatedList = await fetchTranslationsFromTranslator({
-          texts: allUniqueDefTexts,
-          sourceLanguage: language,
-          targetLanguage: targetLang,
-        });
-
-        const langMap = translationsByLang.get(targetLang) ?? new Map<string, string>();
-        allUniqueDefTexts.forEach((text, idx) => {
-          langMap.set(text, translatedList[idx] ?? '');
-        });
-      }
-    }
-
-    const newBody = Array.from(runCollectedWords.entries()).map(([word, definitions]) => ({
-      word,
-      definitions: definitions.map((defText) => {
-        const translationsObj: Record<string, string> = {};
-        for (const targetLang of targetLanguages) {
-          const trans = translationsByLang.get(targetLang)?.get(defText);
-          if (trans) {
-            translationsObj[targetLang] = trans;
-          }
-        }
-        return {
-          text: defText,
-          translations: translationsObj,
-        };
-      }),
-    }));
-
-    const validLevels = levels.filter(Boolean);
-    const themePart = theme ? ` - ${theme}` : '';
-    const levelPart = validLevels.length > 0 ? ` (${validLevels.join(', ')})` : '';
-    const defaultTitle = `Preset ${language.toUpperCase()}${themePart}${levelPart} - ${newBody.length} words`.trim();
-    const title = options.title?.trim() || defaultTitle;
-    const defaultDesc = theme ? `Theme: ${theme}` : null;
-    const description = options.description?.trim() || defaultDesc;
-
-    const created = await prisma.preset.create({
-      data: {
-        title,
-        description,
-        forLanguage: language,
-        type: 'word-definition',
-        body: newBody as unknown as Prisma.InputJsonValue,
-      },
-    });
-
-    await invalidatePresetsCache();
-
-    log(`Preset #${created.id} ("${created.title}") successfully created with ${newBody.length} words.`);
-    return formatPreset(created);
   }
+
+  log(`Creating new preset for language "${language}"...`);
+
+  const newBody: PresetWordItem[] = Array.from(runCollectedWords.entries()).map(([word, definitions]) => ({
+    word,
+    definitions,
+  }));
+
+  if (targetLanguages.length > 0) {
+    log(`\nTranslating missing definitions from "${language}" to: [${targetLanguages.join(', ')}]...`);
+  }
+  await translateMissingDefinitions({
+    items: newBody,
+    language,
+    targetLanguages,
+    translator: services.translator,
+    log,
+  });
+
+  const validLevels = levels.filter(Boolean);
+  const themePart = theme ? ` - ${theme}` : '';
+  const levelPart = validLevels.length > 0 ? ` (${validLevels.join(', ')})` : '';
+  const defaultTitle = `Preset ${language.toUpperCase()}${themePart}${levelPart} - ${newBody.length} words`.trim();
+  const title = options.title?.trim() || defaultTitle;
+  const defaultDesc = theme ? `Theme: ${theme}` : null;
+  const description = options.description?.trim() || defaultDesc;
+
+  const created = await prisma.preset.create({
+    data: {
+      title,
+      description,
+      forLanguage: language,
+      type: 'word-definition',
+      body: newBody as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await invalidatePresetsCache();
+
+  log(`Preset #${created.id} ("${created.title}") successfully created with ${newBody.length} words.`);
+  return formatPreset(created);
+}
+
+/** Pipeline mode: dictionary definitions from the Definer, then filtered and masked by the LLM. */
+async function defineAndFilterWords(options: {
+  words: string[];
+  language: LanguageCode;
+  level: string | undefined;
+  levelLabel: string;
+  services: PresetGenerationServices;
+  definitions: DefinitionsCount | undefined;
+  log: (message: string) => void;
+}): Promise<PresetWordItem[]> {
+  const { words, language, level, levelLabel, services, definitions, log } = options;
+  if (words.length === 0) return [];
+
+  log(`[${levelLabel}] Fetching definitions for ${words.length} candidate word(s)...`);
+  const rawDefinitionsBatch = await fetchDefinitionsBatchFromDefiner(words, language, services.definer);
+
+  const candidateBatch: WordDefinitionsItem[] = [];
+  words.forEach((word, idx) => {
+    const rawDefinitions = rawDefinitionsBatch[idx];
+    if (!rawDefinitions || rawDefinitions.length === 0) {
+      log(`[${levelLabel}] No definitions found for "${word}". Discarding.`);
+      return;
+    }
+    candidateBatch.push({ word, definitions: rawDefinitions });
+  });
+
+  if (candidateBatch.length === 0) return [];
+
+  log(
+    `[${levelLabel}] Batch filtering definitions for ${candidateBatch.length} word(s) strictly for level ${
+      level ?? 'general'
+    } and masking target words...`
+  );
+  const batchResults = await filterDefinitionsBatchWithLLM({
+    language,
+    level,
+    items: candidateBatch,
+    definitions,
+    llm: services.filter,
+  });
+
+  const result: PresetWordItem[] = [];
+  for (const { word, filteredDefinitions } of batchResults) {
+    if (filteredDefinitions.length === 0) {
+      log(`[${levelLabel}] No definitions remaining after filtering for "${word}". Discarding.`);
+      continue;
+    }
+    const counted = applyDefinitionsCount(filteredDefinitions, definitions);
+    if (!counted) {
+      log(
+        `[${levelLabel}] Only ${filteredDefinitions.length} definition(s) left for "${word}", fewer than ${describeDefinitionsCount(definitions)}. Discarding.`
+      );
+      continue;
+    }
+    result.push({ word, definitions: counted.map((text) => ({ text, translations: {} })) });
+  }
+  return result;
 }

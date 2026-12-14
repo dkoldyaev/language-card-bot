@@ -9,10 +9,23 @@ import {
   fetchWordsFromLLM,
   filterDefinitionsBatchWithLLM,
   filterDefinitionsWithLLM,
+  flexWarnings,
   generatePreset,
+  planDictionaryRequests,
+  resolvePresetServices,
 } from './preset_generator.service';
 
 vi.mock('../../prisma');
+
+// LLM generate calls go through undici's fetch (for long timeouts); route them into the global fetch mock
+vi.mock('undici', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('undici')>()),
+  fetch: (url: string, init: RequestInit) => global.fetch(url, init),
+}));
+
+const TEST_LLM = { provider: 'mock', model: 'test-model', serviceTier: 'standard' } as const;
+const TEST_DEFINER = { app: 'mock' } as const;
+const TEST_TRANSLATOR = { app: 'mock' } as const;
 
 const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
 
@@ -41,6 +54,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const words = await fetchWordsFromLLM({
+        llm: TEST_LLM,
         language: 'en',
         level: 'A1',
         count: 3,
@@ -66,6 +80,7 @@ describe('Preset Generator Service', () => {
 
       await expect(
         fetchWordsFromLLM({
+          llm: TEST_LLM,
           language: 'en',
           count: 5,
         })
@@ -82,7 +97,7 @@ describe('Preset Generator Service', () => {
         }),
       } as Response);
 
-      const defs = await fetchDefinitionsFromDefiner('apple', 'en');
+      const defs = await fetchDefinitionsFromDefiner('apple', 'en', TEST_DEFINER);
       expect(defs).toEqual(['A sweet red or green fruit', 'A technology company']);
     });
   });
@@ -99,7 +114,7 @@ describe('Preset Generator Service', () => {
         }),
       } as Response);
 
-      const batchDefs = await fetchDefinitionsBatchFromDefiner(['apple', 'banana'], 'en');
+      const batchDefs = await fetchDefinitionsBatchFromDefiner(['apple', 'banana'], 'en', TEST_DEFINER);
       expect(batchDefs).toEqual([
         ['Definition 1 for apple'],
         ['Definition 1 for banana'],
@@ -117,6 +132,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const translations = await fetchTranslationsFromTranslator({
+        translator: TEST_TRANSLATOR,
         texts: ['Red apple', 'Green apple'],
         sourceLanguage: 'en',
         targetLanguage: 'ru',
@@ -141,6 +157,7 @@ describe('Preset Generator Service', () => {
     it('should return empty array when texts is empty without calling fetch', async () => {
       global.fetch = vi.fn();
       const translations = await fetchTranslationsFromTranslator({
+        translator: TEST_TRANSLATOR,
         texts: [],
         sourceLanguage: 'en',
         targetLanguage: 'ru',
@@ -158,6 +175,7 @@ describe('Preset Generator Service', () => {
 
       await expect(
         fetchTranslationsFromTranslator({
+          translator: TEST_TRANSLATOR,
           texts: ['Hello'],
           sourceLanguage: 'en',
           targetLanguage: 'ru',
@@ -175,6 +193,7 @@ describe('Preset Generator Service', () => {
 
       await expect(
         fetchTranslationsFromTranslator({
+          translator: TEST_TRANSLATOR,
           texts: ['One', 'Two'],
           sourceLanguage: 'en',
           targetLanguage: 'ru',
@@ -195,6 +214,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const filtered = await filterDefinitionsWithLLM({
+        llm: TEST_LLM,
         language: 'en',
         word: 'dog',
         definitions: ['A hot dog is a sausage in a bun', 'A highly sophisticated canine mammal of high complexity'],
@@ -210,6 +230,7 @@ describe('Preset Generator Service', () => {
 
     it('should return empty array if no definitions provided', async () => {
       const filtered = await filterDefinitionsWithLLM({
+        llm: TEST_LLM,
         language: 'en',
         word: 'apple',
         definitions: [],
@@ -235,6 +256,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const results = await filterDefinitionsBatchWithLLM({
+        llm: TEST_LLM,
         language: 'en',
         level: 'B2',
         items: [
@@ -266,6 +288,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const results = await filterDefinitionsBatchWithLLM({
+        llm: TEST_LLM,
         language: 'en',
         level: 'A0',
         items: [{ word: 'cat', definitions: ['cat'] }],
@@ -278,6 +301,7 @@ describe('Preset Generator Service', () => {
 
     it('should return empty array if no valid items provided', async () => {
       const results = await filterDefinitionsBatchWithLLM({
+        llm: TEST_LLM,
         language: 'en',
         items: [{ word: 'apple', definitions: [] }],
       });
@@ -298,6 +322,7 @@ describe('Preset Generator Service', () => {
       } as Response);
 
       const words = await fetchWordsFromLLM({
+        llm: TEST_LLM,
         language: 'en',
         level: 'B2',
         theme: 'travel',
@@ -559,7 +584,7 @@ describe('Preset Generator Service', () => {
       });
     });
 
-    it('should update existing preset when preset-id is provided, discarding words with no new definitions', async () => {
+    it('should add new words to an existing preset, excluding its words in the request and discarding them if returned', async () => {
       // Existing preset has 'apple' with ['definition 1']
       prismaMock.preset.findUnique.mockResolvedValue({
         id: 5,
@@ -574,8 +599,10 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       let llmCall = 0;
+      const wordPrompts: string[] = [];
       global.fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit | undefined) => {
         const body = JSON.parse(init.body);
+        if (body.prompt?.includes('Generate a list of')) wordPrompts.push(body.prompt);
 
         // Translator
         if (body.texts && Array.isArray(body.texts) && !body.definerApp) {
@@ -713,6 +740,10 @@ describe('Preset Generator Service', () => {
         },
       });
       expect(result.id).toBe(5);
+      expect(wordPrompts.length).toBeGreaterThan(0);
+      for (const prompt of wordPrompts) {
+        expect(prompt).toMatch(/Do not include any of the following words: apple\b/);
+      }
     });
 
     it('should throw error if presetId does not exist', async () => {
@@ -1072,6 +1103,370 @@ describe('Preset Generator Service', () => {
         ['de', 'es', 'fr', 'it', 'ja', 'pt', 'ru', 'tr', 'uk', 'zh'].sort()
       );
       expect(translatedTargetLangs).not.toContain('en');
+    });
+  });
+
+  describe('resolvePresetServices', () => {
+    it('uses the env LLM and apps when nothing is overridden, and leaves definer/translator LLM to their services', () => {
+      expect(resolvePresetServices(undefined, false)).toEqual({
+        words: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
+        filter: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
+        dictionary: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
+        definer: { app: 'mock', llm: undefined },
+        translator: { app: 'mock', llm: undefined },
+      });
+    });
+
+    it('prefers a stage-specific LLM over the common one', () => {
+      const common = { provider: 'gemini', model: 'gemini-common' } as const;
+      const filter = { provider: 'mistral', model: 'mistral-filter' } as const;
+      const services = resolvePresetServices({ llm: common, filterLlm: filter, translatorApp: 'llm' }, false);
+
+      expect(services.words).toEqual({ ...common, serviceTier: 'standard' });
+      expect(services.filter).toEqual({ ...filter, serviceTier: 'standard' });
+      expect(services.dictionary).toEqual({ ...common, serviceTier: 'standard' });
+      expect(services.definer).toEqual({ app: 'mock', llm: common });
+      expect(services.translator).toEqual({ app: 'llm', llm: common });
+    });
+
+    it('uses Flex only for Gemini stages and warns about Mistral ones', () => {
+      const services = resolvePresetServices(
+        { wordsLlm: { provider: 'gemini', model: 'g' }, filterLlm: { provider: 'mistral', model: 'm' } },
+        true
+      );
+
+      expect(services.words.serviceTier).toBe('flex');
+      expect(services.filter.serviceTier).toBe('standard');
+      expect(flexWarnings(services, false, true)).toEqual([
+        'Flex inference is not available for Mistral: the filter stage (mistral:m) runs at the standard tier and price.',
+      ]);
+      expect(flexWarnings(services, false, false)).toEqual([]);
+    });
+  });
+
+  describe('planDictionaryRequests', () => {
+    const llm = { provider: 'gemini', model: 'gemini-3.1-flash-lite' } as const;
+
+    it('fits as many words as the output limit allows', () => {
+      // 10 definitions × 10 languages ≈ 3,815 tokens a word; 60% of 65,536 = 39,321
+      expect(
+        planDictionaryRequests({ maxDefinitions: 10, translationLanguagesCount: 10, outputTokenLimit: 65536, llm })
+      ).toEqual({ tokensPerWord: 3815, outputTokenLimit: 65536, wordsPerRequest: 10 });
+    });
+
+    it('stops when even one word does not fit into a request', () => {
+      expect(() =>
+        planDictionaryRequests({ maxDefinitions: 50, translationLanguagesCount: 10, outputTokenLimit: 8192, llm })
+      ).toThrow(/Lower --definitions-max-count/);
+    });
+  });
+
+  describe('generatePreset with per-stage services', () => {
+    it('sends each stage to the LLM/service it was given', async () => {
+      const wordsLlm = { provider: 'gemini', model: 'words-model' } as const;
+      const filterLlm = { provider: 'mistral', model: 'filter-model' } as const;
+      const definerLlm = { provider: 'gemini', model: 'definer-model' } as const;
+      const translatorLlm = { provider: 'mistral', model: 'translator-model' } as const;
+      const calls: Record<string, unknown>[] = [];
+
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        if (String(_url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 65536 }) };
+        const body = JSON.parse(String(init.body));
+        calls.push(body);
+        if (body.translatorApp) {
+          return { ok: true, json: async () => ({ translations: body.texts.map((t: string) => `[${body.targetLanguage}] ${t}`) }) };
+        }
+        if (body.definerApp) {
+          return { ok: true, json: async () => ({ definitions: body.texts.map(() => ['A round edible fruit']) }) };
+        }
+        if (body.prompt?.includes('evaluate the following definitions')) {
+          return { ok: true, json: async () => ({ data: { results: [{ word: 'apple', filteredDefinitions: ['A round edible fruit'] }] } }) };
+        }
+        return { ok: true, json: async () => ({ data: { words: ['apple'] } }) };
+      });
+
+      prismaMock.preset.create.mockResolvedValue({
+        id: 40, title: 't', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      await generatePreset({
+        language: 'en',
+        wordsCount: 1,
+        translationLanguages: ['ru'],
+        services: { wordsLlm, filterLlm, definerApp: 'llm', definerLlm, translatorApp: 'llm', translatorLlm },
+      });
+
+      const wordsCall = calls.find((c) => String(c.prompt).includes('Generate a list of'));
+      const filterCall = calls.find((c) => String(c.prompt).includes('evaluate the following definitions'));
+      const definerCall = calls.find((c) => c.definerApp);
+      const translatorCall = calls.find((c) => c.translatorApp);
+
+      expect(wordsCall).toMatchObject({ provider: 'gemini', model: 'words-model' });
+      expect(filterCall).toMatchObject({ provider: 'mistral', model: 'filter-model' });
+      expect(definerCall).toMatchObject({ definerApp: 'llm', llm: definerLlm });
+      expect(translatorCall).toMatchObject({ translatorApp: 'llm', targetLanguage: 'ru', llm: translatorLlm });
+    });
+  });
+
+  describe('generatePreset in single-request mode', () => {
+    it('builds the preset body from one LLM request, without Definer or Translator', async () => {
+      const dictionaryLlm = { provider: 'gemini', model: 'dictionary-model' } as const;
+      const calls: Record<string, unknown>[] = [];
+
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        if (String(_url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 65536 }) };
+        const body = JSON.parse(String(init.body));
+        calls.push(body);
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              words: [
+                {
+                  word: 'Apple',
+                  definitions: [
+                    { text: 'A round fruit that grows on trees', translations: { ru: 'Круглый фрукт', es: 'Una fruta redonda' } },
+                    { text: '***', translations: { ru: '***', es: '***' } },
+                    { text: 'A red fruit', translations: { ru: 'Красный фрукт' } },
+                  ],
+                },
+                { word: 'water', definitions: [] },
+                {
+                  word: 'bread',
+                  definitions: [{ text: 'Food made from flour and baked', translations: { ru: 'Еда из муки', es: 'Comida de harina' } }],
+                },
+              ],
+            },
+          }),
+        };
+      });
+
+      prismaMock.preset.create.mockResolvedValue({
+        id: 41, title: 't', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      await generatePreset({
+        language: 'en',
+        levels: ['A1'],
+        wordsCount: 2,
+        translationLanguages: ['ru', 'es'],
+        singleRequest: true,
+        definitions: { max: 3 },
+        services: { dictionaryLlm },
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ provider: 'gemini', model: 'dictionary-model' });
+      expect(String(calls[0].prompt)).toContain('exactly 2 unique words');
+      expect(String(calls[0].prompt)).toContain('ru, es');
+      expect(calls[0].jsonFormat).toMatchObject({
+        properties: {
+          words: {
+            items: {
+              properties: {
+                definitions: { items: { properties: { translations: { required: ['ru', 'es'] } } } },
+              },
+            },
+          },
+        },
+      });
+
+      expect(prismaMock.preset.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          body: [
+            {
+              word: 'apple',
+              definitions: [
+                { text: 'A round fruit that grows on trees', translations: { ru: 'Круглый фрукт', es: 'Una fruta redonda' } },
+              ],
+            },
+            {
+              word: 'bread',
+              definitions: [{ text: 'Food made from flour and baked', translations: { ru: 'Еда из муки', es: 'Comida de harina' } }],
+            },
+          ],
+        }),
+      });
+    });
+  });
+
+  describe('generatePreset in single-request mode with presetId', () => {
+    it('lists every word of the preset as excluded and appends only new words', async () => {
+      const presetWords = Array.from({ length: 150 }, (_, i) => `word${i}`);
+      prismaMock.preset.findUnique.mockResolvedValue({
+        id: 7, title: 'Big', description: null, forLanguage: 'en', type: 'word-definition',
+        body: presetWords.map((word) => ({ word, definitions: [{ text: `def of ${word}`, translations: { ru: 'перевод' } }] })),
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      const prompts: string[] = [];
+      global.fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        if (String(_url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 65536 }) };
+        const body = JSON.parse(String(init.body));
+        prompts.push(body.prompt);
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              words: [
+                { word: 'word3', definitions: [{ text: 'Already in the preset', translations: { ru: 'Уже есть' } }] },
+                { word: 'lamp', definitions: [{ text: 'A thing that gives light', translations: { ru: 'Даёт свет' } }] },
+              ],
+            },
+          }),
+        };
+      });
+      prismaMock.preset.update.mockResolvedValue({
+        id: 7, title: 'Big', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      await generatePreset({
+        language: 'en',
+        presetId: 7,
+        wordsCount: 1,
+        translationLanguages: ['ru'],
+        singleRequest: true,
+        definitions: { min: 1, max: 2 },
+      });
+
+      expect(prompts).toHaveLength(1);
+      for (const word of presetWords) {
+        expect(prompts[0]).toMatch(new RegExp(`\\b${word}\\b`));
+      }
+      const savedBody = prismaMock.preset.update.mock.calls[0][0].data.body as Array<{ word: string }>;
+      expect(savedBody).toHaveLength(151);
+      expect(savedBody.at(-1)).toEqual({
+        word: 'lamp',
+        definitions: [{ text: 'A thing that gives light', translations: { ru: 'Даёт свет' } }],
+      });
+      expect(savedBody.filter((item) => item.word === 'word3')).toHaveLength(1);
+    });
+  });
+
+  describe('generatePreset definitions count', () => {
+    it('refuses single-request mode without an upper bound on definitions', async () => {
+      await expect(generatePreset({ language: 'en', wordsCount: 1, singleRequest: true })).rejects.toThrow(
+        /--definitions-count or --definitions-max-count/
+      );
+    });
+
+    it('sizes the request to fit the output limit and asks for the definitions count', async () => {
+      const prompts: string[] = [];
+      const schemas: Record<string, unknown>[] = [];
+      let next = 0;
+      global.fetch = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
+        // A small limit: 60% of 2,000 = 1,200 tokens, one word ≈ 15 + 2 × (30 + 35) = 145 → 8 words a request
+        if (String(url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 2000 }) };
+        const body = JSON.parse(String(init.body));
+        prompts.push(body.prompt);
+        schemas.push(body.jsonFormat);
+        const count = Number(/exactly (\d+) /.exec(body.prompt)?.[1]);
+        const words = Array.from({ length: count }, () => {
+          next++;
+          return {
+            word: `w${next}`,
+            definitions: [
+              { text: `First meaning ${next}`, translations: { ru: `Первое ${next}` } },
+              { text: `Second meaning ${next}`, translations: { ru: `Второе ${next}` } },
+              { text: `Third meaning ${next}`, translations: { ru: `Третье ${next}` } },
+            ],
+          };
+        });
+        return { ok: true, json: async () => ({ data: { words } }) };
+      });
+      prismaMock.preset.create.mockResolvedValue({
+        id: 50, title: 't', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      await generatePreset({
+        language: 'en',
+        wordsCount: 8,
+        translationLanguages: ['ru'],
+        singleRequest: true,
+        definitions: { min: 2, max: 2 },
+      });
+
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).toContain('exactly 8 common unique words');
+      expect(prompts[0]).toContain('Give exactly 2 definition(s)');
+      expect(schemas[0]).toMatchObject({
+        properties: { words: { items: { properties: { definitions: { minItems: 2, maxItems: 2 } } } } },
+      });
+      const body = prismaMock.preset.create.mock.calls[0][0].data.body as Array<{ definitions: unknown[] }>;
+      expect(body).toHaveLength(8);
+      expect(body.every((item) => item.definitions.length === 2)).toBe(true);
+    });
+  });
+
+  describe('generatePreset with --batch', () => {
+    const presetRow = {
+      id: 60, title: 't', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+      createdAt: new Date(), updatedAt: new Date(),
+    } as Preset;
+
+    it('stops when the dictionary does not fit into one response and batch is off', async () => {
+      global.fetch = vi.fn().mockImplementation(async () => ({ ok: true, json: async () => ({ outputTokenLimit: 2000 }) }));
+
+      await expect(
+        generatePreset({ language: 'en', wordsCount: 20, translationLanguages: ['ru'], singleRequest: true, definitions: { max: 2 } })
+      ).rejects.toThrow(/Run with --batch to send 3 requests as one batch job/);
+    });
+
+    it('refuses batch without single-request mode', async () => {
+      await expect(generatePreset({ language: 'en', wordsCount: 1, batch: true })).rejects.toThrow(/--single-request/);
+    });
+
+    it('sends all requests of a round as one batch job and builds the preset from its results', async () => {
+      const batchBodies: Array<{ provider: string; model: string; requests: Array<{ prompt: string }> }> = [];
+      let next = 0;
+      global.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 2000 }) };
+        if (u.endsWith('/batches') && init?.method === 'POST') {
+          batchBodies.push(JSON.parse(String(init.body)));
+          return { ok: true, json: async () => ({ id: 'batches/1|m' }) };
+        }
+        if (u.includes('/batches/batches%2F1%7Cm?provider=mistral')) {
+          const results = batchBodies[0].requests.map((request) => {
+            const count = Number(/exactly (\d+) /.exec(request.prompt)?.[1]);
+            const words = Array.from({ length: count }, () => {
+              next++;
+              return {
+                word: `w${next}`,
+                definitions: [
+                  { text: `Meaning ${next}`, translations: { ru: `Значение ${next}` } },
+                  { text: `Other ${next}`, translations: { ru: `Другое ${next}` } },
+                ],
+              };
+            });
+            return { data: { words } };
+          });
+          return { ok: true, json: async () => ({ state: 'succeeded', results }) };
+        }
+        throw new Error(`unexpected fetch ${u}`);
+      });
+      prismaMock.preset.create.mockResolvedValue(presetRow);
+
+      await generatePreset({
+        language: 'en',
+        wordsCount: 20,
+        translationLanguages: ['ru'],
+        singleRequest: true,
+        batch: true,
+        definitions: { max: 2 },
+        services: { dictionaryLlm: { provider: 'mistral', model: 'm' } },
+      });
+
+      // 8 + 8 + 4 words in one batch job
+      expect(batchBodies).toHaveLength(1);
+      expect(batchBodies[0]).toMatchObject({ provider: 'mistral', model: 'm' });
+      expect(batchBodies[0].requests.map((r) => /exactly (\d+) /.exec(r.prompt)?.[1])).toEqual(['8', '8', '4']);
+      const body = prismaMock.preset.create.mock.calls[0][0].data.body as unknown[];
+      expect(body).toHaveLength(20);
     });
   });
 });

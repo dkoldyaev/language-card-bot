@@ -25,6 +25,13 @@ const envSchema = z.object({
   LLM_API_URL: z.string().min(1),
   LLM_PROVIDER: z.enum(['mistral', 'gemini', 'mock']),
   LLM_MODEL: z.string().min(1),
+  // Model info endpoint of the LLM service (output token limit), used to size LLM requests
+  LLM_MODELS_API_URL: z.string().min(1),
+  // Timeout of one call to the LLM service; must cover Gemini Flex queueing and retries
+  LLM_API_TIMEOUT_MS: z.string().regex(/^\d+$/).transform(Number),
+  // Batch jobs endpoint of the LLM service, and how often a running batch job is checked
+  LLM_BATCHES_API_URL: z.string().min(1),
+  LLM_BATCH_POLL_INTERVAL_MS: z.string().regex(/^\d+$/).transform(Number),
   IMAGE_GENERATOR_API_URL: z.string().min(1),
   IMAGE_GENERATOR_PROVIDER: z.enum(['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia']),
   SUPPORTED_LANGUAGES: z.string().min(1),

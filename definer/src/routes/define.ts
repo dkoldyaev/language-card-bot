@@ -6,16 +6,23 @@ import { SUPPORTED_LANGUAGES } from '../types/language';
 
 const router = Router();
 
+const LlmOverrideSchema = z.object({
+  provider: z.enum(['mistral', 'gemini', 'mock'] as const),
+  model: z.string().min(1),
+});
+
 const SingleDefineRequestSchema = z.object({
   language: z.enum(SUPPORTED_LANGUAGES),
   text: z.string().min(1, 'Text is required'),
   definerApp: z.enum(['mistral', 'gemini', 'mock', 'freedictionary', 'llm'] as const),
+  llm: LlmOverrideSchema.optional(),
 });
 
 const BatchDefineRequestSchema = z.object({
   language: z.enum(SUPPORTED_LANGUAGES),
   texts: z.array(z.string().min(1)).min(1, 'Texts array must not be empty'),
   definerApp: z.enum(['mistral', 'gemini', 'mock', 'freedictionary', 'llm'] as const),
+  llm: LlmOverrideSchema.optional(),
 });
 
 const DefineRequestSchema = z.union([BatchDefineRequestSchema, SingleDefineRequestSchema]);
@@ -32,12 +39,14 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       return;
     }
 
-    const { language, definerApp } = parseResult.data;
+    const { language, definerApp, llm } = parseResult.data;
+    // Definitions made by a caller-chosen LLM are cached apart from the env LLM's ones
+    const cachePrefix = llm ? `definer:${definerApp}:${llm.provider}:${llm.model}` : `definer:${definerApp}`;
     const isBatch = 'texts' in parseResult.data;
     const texts: string[] = 'texts' in parseResult.data ? parseResult.data.texts : [parseResult.data.text];
 
     // Check cache for all texts using mget
-    const cacheKeys = texts.map((t: string) => `definer:${definerApp}:${language}:${t}`);
+    const cacheKeys = texts.map((t: string) => `${cachePrefix}:${language}:${t}`);
     const cachedDefs: Array<string | null> = await redisClient.mget(cacheKeys);
 
     const uncachedIndices: number[] = [];
@@ -53,7 +62,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
     });
 
     if (uncachedTexts.length > 0) {
-      const definer = DefinerFactory.getDefiner(definerApp);
+      const definer = DefinerFactory.getDefiner(definerApp, llm);
       const definedBatch = await definer.defineBatch(uncachedTexts, language);
 
       const pipeline = redisClient.pipeline();
@@ -61,7 +70,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
         const originalIndex = uncachedIndices[i];
         finalDefinitions[originalIndex] = defs;
         const originalText = uncachedTexts[i];
-        const cacheKey = `definer:${definerApp}:${language}:${originalText}`;
+        const cacheKey = `${cachePrefix}:${language}:${originalText}`;
         pipeline.set(cacheKey, JSON.stringify(defs), 'EX', 365 * 24 * 60 * 60);
       });
       await pipeline.exec();

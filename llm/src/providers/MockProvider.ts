@@ -1,11 +1,38 @@
 import { env } from '../core/env';
-import type { GenerateOptions, ILLMProvider } from '../core/ILLMProvider';
+import type { BatchRequestInput, BatchStatus, GenerateOptions, ILLMProvider, ModelInfo } from '../core/ILLMProvider';
+
+/** Same order of magnitude as real Gemini models, so size checks behave realistically in tests. */
+const MOCK_OUTPUT_TOKEN_LIMIT = 65536;
+
+/** Mock batch jobs finish at once; kept in memory for the lifetime of the process. */
+const mockBatches = new Map<string, BatchStatus>();
 
 export class MockProvider implements ILLMProvider {
   private timeout: number;
 
   constructor() {
     this.timeout = parseInt(env.MOCK_TIMEOUT || '0', 10);
+  }
+
+  async getModelInfo(_model: string): Promise<ModelInfo> {
+    return { outputTokenLimit: MOCK_OUTPUT_TOKEN_LIMIT };
+  }
+
+  async createBatch(model: string, requests: BatchRequestInput[]): Promise<string> {
+    const id = `mock-batch-${mockBatches.size + 1}`;
+    const results = await Promise.all(
+      requests.map(async (request) => ({ data: await this.generate({ ...request, model }) }))
+    );
+    mockBatches.set(id, { state: 'succeeded', results });
+    return id;
+  }
+
+  async getBatch(id: string): Promise<BatchStatus> {
+    const batch = mockBatches.get(id);
+    if (!batch) {
+      return { state: 'failed', error: `Unknown mock batch ${id}` };
+    }
+    return batch;
   }
 
   async generate(options: GenerateOptions): Promise<unknown> {

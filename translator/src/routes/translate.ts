@@ -6,11 +6,17 @@ import { SUPPORTED_LANGUAGES } from '../types/language';
 
 const router = Router();
 
+const LlmOverrideSchema = z.object({
+  provider: z.enum(['mistral', 'gemini', 'mock'] as const),
+  model: z.string().min(1),
+});
+
 const TranslateRequestSchema = z.object({
   sourceLanguage: z.enum(SUPPORTED_LANGUAGES),
   targetLanguage: z.enum(SUPPORTED_LANGUAGES),
   texts: z.array(z.string().min(1)).min(1, 'Texts array must not be empty'),
   translatorApp: z.enum(['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini'] as const),
+  llm: LlmOverrideSchema.optional(),
 });
 
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -25,11 +31,13 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       return;
     }
 
-    const { sourceLanguage, targetLanguage, texts, translatorApp } = parseResult.data;
+    const { sourceLanguage, targetLanguage, texts, translatorApp, llm } = parseResult.data;
+    // Translations made by a caller-chosen LLM are cached apart from the env LLM's ones
+    const cachePrefix = llm ? `translator:${translatorApp}:${llm.provider}:${llm.model}` : `translator:${translatorApp}`;
 
     // Check cache for all texts in batch using mget
     const cacheKeys = texts.map(
-      (text) => `translator:${translatorApp}:${sourceLanguage}:${targetLanguage}:${text}`
+      (text) => `${cachePrefix}:${sourceLanguage}:${targetLanguage}:${text}`
     );
     const cachedTranslations: Array<string | null> = await redisClient.mget(cacheKeys);
 
@@ -47,7 +55,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
     const finalTranslations: string[] = [...(cachedTranslations as string[])];
 
     if (uncachedTexts.length > 0) {
-      const translator = TranslatorFactory.getTranslator(translatorApp);
+      const translator = TranslatorFactory.getTranslator(translatorApp, llm);
       const translatedBatch = await translator.translate(uncachedTexts, sourceLanguage, targetLanguage);
 
       // Save to cache via Redis pipeline and place into finalTranslations
@@ -56,7 +64,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
         const originalIndex = uncachedIndices[i];
         finalTranslations[originalIndex] = translated;
         const originalText = uncachedTexts[i];
-        const cacheKey = `translator:${translatorApp}:${sourceLanguage}:${targetLanguage}:${originalText}`;
+        const cacheKey = `${cachePrefix}:${sourceLanguage}:${targetLanguage}:${originalText}`;
         pipeline.set(cacheKey, translated, 'EX', 365 * 24 * 60 * 60);
       });
       await pipeline.exec();

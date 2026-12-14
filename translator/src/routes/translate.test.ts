@@ -81,7 +81,7 @@ describe('POST /api/v1/translate', () => {
       translations: ['[MOCK: en -> ru] Cat', '[MOCK: en -> ru] Dog'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock');
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock', undefined);
     expect(mockTranslator.translate).toHaveBeenCalledWith(['Cat', 'Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(2);
@@ -112,10 +112,26 @@ describe('POST /api/v1/translate', () => {
       translations: ['Кот', 'Собака'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate');
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate', undefined);
     expect(googleMock.translate).toHaveBeenCalledWith(['Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(1);
     expect(mockPipeline.exec).toHaveBeenCalledTimes(1);
+  });
+
+  it('should pass a caller-chosen llm to the factory and cache its translations separately', async () => {
+    vi.mocked(redisClient.mget).mockImplementation(async (keys: string[]) => keys.map(() => null));
+    const llmMock: ITranslator = { translate: vi.fn().mockResolvedValue(['Кошка']) };
+    vi.mocked(TranslatorFactory.getTranslator).mockReturnValue(llmMock);
+    const llm = { provider: 'mistral', model: 'mistral-large-latest' };
+
+    const response = await request(app)
+      .post('/api/v1/translate')
+      .send({ sourceLanguage: 'en', targetLanguage: 'ru', texts: ['Cat'], translatorApp: 'llm', llm });
+
+    expect(response.status).toBe(200);
+    expect(response.body.translations).toEqual(['Кошка']);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('llm', llm);
+    expect(redisClient.mget).toHaveBeenCalledWith(['translator:llm:mistral:mistral-large-latest:en:ru:Cat']);
   });
 });

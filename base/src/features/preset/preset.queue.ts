@@ -22,6 +22,11 @@ export interface GeneratePresetJobData {
   description?: string;
   translationLanguages?: string[];
   excludedWords?: string[];
+  singleRequest?: GeneratePresetOptions['singleRequest'];
+  services?: GeneratePresetOptions['services'];
+  definitions?: GeneratePresetOptions['definitions'];
+  flex?: GeneratePresetOptions['flex'];
+  batch?: GeneratePresetOptions['batch'];
 }
 
 export async function enqueueGeneratePreset(data: GeneratePresetJobData) {

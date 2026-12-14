@@ -9,6 +9,10 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   MOCK_TIMEOUT: z.string().optional(),
   CACHE_URL: z.string(),
+  // Timeout of one Gemini request; Flex requests may queue for up to ~15 minutes
+  GEMINI_REQUEST_TIMEOUT_MS: z.string().regex(/^\d+$/).transform(Number),
+  // Attempts per Gemini request, including the first; retried on 408/429/5xx (Flex is shed under load)
+  GEMINI_RETRY_ATTEMPTS: z.string().regex(/^\d+$/).transform(Number),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

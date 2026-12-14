@@ -3,10 +3,14 @@ import { LaratranslateTranslator } from '../adapters/LaratranslateTranslator';
 import { LLMAdapter } from '../adapters/LLMAdapter';
 import { MockTranslator } from '../adapters/MockTranslator';
 import { env } from './env';
-import type { ITranslator, TranslatorAppType } from './ITranslator';
+import type { ITranslator, LlmOverride, TranslatorAppType } from './ITranslator';
 
 export const TranslatorFactory = {
-  getTranslator(translatorApp: TranslatorAppType): ITranslator {
+  /** `llm`, when given, replaces the env LLM for the LLM-based translator apps. */
+  getTranslator(translatorApp: TranslatorAppType, llm?: LlmOverride): ITranslator {
+    if (llm && (translatorApp === 'mistral' || translatorApp === 'gemini' || translatorApp === 'llm')) {
+      return new LLMAdapter({ provider: llm.provider, model: llm.model });
+    }
     switch (translatorApp) {
       case 'googletranslate':
         return new GoogleTranslator();

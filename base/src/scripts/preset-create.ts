@@ -1,8 +1,23 @@
 import 'dotenv/config';
 import { redisClient } from '../core/cache';
 import { enqueueGeneratePreset, presetQueueConnection } from '../features/preset/preset.queue';
-import type { PresetDto } from '../features/preset/preset.type';
-import { generatePreset } from '../features/preset/preset_generator.service';
+import {
+  DEFINER_APPS,
+  type DefinerApp,
+  type DefinitionsCount,
+  type LlmSpec,
+  type PresetDto,
+  type PresetGenerationOverrides,
+  parseLlmSpec,
+  TRANSLATOR_APPS,
+  type TranslatorApp,
+} from '../features/preset/preset.type';
+import {
+  describePresetServices,
+  flexWarnings,
+  generatePreset,
+  resolvePresetServices,
+} from '../features/preset/preset_generator.service';
 import { prisma } from '../prisma';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
 
@@ -16,6 +31,11 @@ interface CliParams {
   title?: string;
   description?: string;
   asyncMode: boolean;
+  singleRequest: boolean;
+  services: PresetGenerationOverrides;
+  definitions: DefinitionsCount | undefined;
+  flex: boolean;
+  batch: boolean;
 }
 
 function printUsage() {
@@ -41,16 +61,61 @@ Optional:
   --translationLanguage,        Target language(s) for definition translations.
   --translation-language, -tl   Can be specified multiple times or comma-separated (e.g. ru,es).
                                 Default: all available languages (except source language).
-  --preset-id <id>              ID of an existing preset to add/update words (single preset only).
+  --preset-id <id>              Add new words to an existing preset instead of creating one
+                                (single language and word count only). All words already in the
+                                preset are sent to the LLM as excluded words; any it still returns
+                                are discarded. --title and --description are ignored.
   --title <title>               Preset title (default auto-generated).
   --description <desc>          Preset description.
   --async                       Enqueue preset creation jobs to BullMQ queue instead of synchronous generation.
+
+Generation mode:
+  --single-request              Ask the LLM for the whole dictionary (words, masked definitions and
+                                translations) in one request per batch, instead of the pipeline
+                                words -> Definer -> filtering -> Translator. Batches are sized to fit
+                                the model's output token limit; needs --definitions-count or
+                                --definitions-max-count to size them.
+
+Definitions per word (words that end up with fewer than the minimum are discarded):
+  --definitions-count <n>       Exactly n definitions per word.
+  --definitions-min-count <n>   At least n definitions per word.
+  --definitions-max-count <n>   At most n definitions per word.
+                                --definitions-count cannot be combined with min/max.
+
+Cost:
+  --no-flex                     Call Gemini at the standard tier. By default Gemini stages use
+                                Flex inference: half price, but each request may take minutes.
+                                Mistral has no Flex: its stages run at the standard tier (warned).
+  --batch                       With --single-request: send the requests as one batch job of the
+                                provider (Gemini or Mistral; half price, may take up to ~24 h; the
+                                command waits). Required when the dictionary does not fit into one
+                                response (words × definitions × languages). Flex does not apply.
+
+LLMs and services (an LLM is given as <provider>:<model>, provider: mistral | gemini | mock):
+  --llm <provider:model>        LLM for every stage below that is not set explicitly.
+  --words-llm <provider:model>  Pipeline: generates the word list.
+  --filter-llm <provider:model> Pipeline: filters definitions by level and masks the target word.
+  --definer-app <app>           Pipeline: Definer app (${DEFINER_APPS.join(', ')}).
+  --definer-llm <provider:model>
+                                Pipeline: LLM the Definer service uses (LLM-based definer apps
+                                and CEFR level tagging in freedictionary).
+  --translator-app <app>        Translator app (${TRANSLATOR_APPS.join(', ')}).
+  --translator-llm <provider:model>
+                                LLM the Translator service uses (LLM-based translator apps).
+  --dictionary-llm <provider:model>
+                                Single request: generates the whole dictionary.
+  Not set: LLM_PROVIDER/LLM_MODEL, DEFINER_APP_TYPE, TRANSLATOR_APP_TYPE from this service's env;
+  the Definer and Translator use the LLM from their own env.
 
 Examples:
   npm run preset:create -- --language en --level B1 --level B2 --theme travel --word-count 10,10,10
   npm run preset:create -- --language en --level B1 --translationLanguage ru --word-count 20
   npm run preset:create -- --language en --language fr --level B2 --word-count 50
   npm run preset:create -- --language es --preset-id 1 --words-count 20
+  npm run preset:create -- --language en --level A2 --words-llm gemini:gemini-2.5-flash \
+    --filter-llm mistral:mistral-large-latest --translator-app llm --translator-llm gemini:gemini-2.5-pro
+  npm run preset:create -- --language en --level B1 --translation-language ru,es \
+    --single-request --dictionary-llm gemini:gemini-2.5-pro --word-count 30
 `);
 }
 
@@ -65,6 +130,50 @@ function parseCliArgs(): CliParams {
   let title: string | undefined;
   let description: string | undefined;
   let asyncMode = false;
+  let singleRequest = false;
+  let flex = true;
+  let batch = false;
+  let definitionsCount: number | undefined;
+  let definitionsMin: number | undefined;
+  let definitionsMax: number | undefined;
+
+  const parsePositiveInt = (option: string, value: string | undefined): number => {
+    if (!value || !/^\d+$/.test(value) || Number(value) < 1) {
+      throw new Error(`${option} must be a positive integer (got "${value}").`);
+    }
+    return Number(value);
+  };
+  const services: PresetGenerationOverrides = {};
+
+  const llmOptions: Record<string, keyof PresetGenerationOverrides> = {
+    '--llm': 'llm',
+    '--words-llm': 'wordsLlm',
+    '--filter-llm': 'filterLlm',
+    '--definer-llm': 'definerLlm',
+    '--translator-llm': 'translatorLlm',
+    '--dictionary-llm': 'dictionaryLlm',
+  };
+
+  const setLlm = (option: string, value: string | undefined) => {
+    if (!value) throw new Error(`${option} requires a value: <provider>:<model>.`);
+    const key = llmOptions[option] as 'llm' | 'wordsLlm' | 'filterLlm' | 'definerLlm' | 'translatorLlm' | 'dictionaryLlm';
+    const spec: LlmSpec = parseLlmSpec(value);
+    services[key] = spec;
+  };
+
+  const setDefinerApp = (value: string | undefined) => {
+    if (!value || !(DEFINER_APPS as readonly string[]).includes(value)) {
+      throw new Error(`--definer-app must be one of: ${DEFINER_APPS.join(', ')} (got "${value}").`);
+    }
+    services.definerApp = value as DefinerApp;
+  };
+
+  const setTranslatorApp = (value: string | undefined) => {
+    if (!value || !(TRANSLATOR_APPS as readonly string[]).includes(value)) {
+      throw new Error(`--translator-app must be one of: ${TRANSLATOR_APPS.join(', ')} (got "${value}").`);
+    }
+    services.translatorApp = value as TranslatorApp;
+  };
 
   const addLanguages = (val: string) => {
     val.split(',').forEach((s) => {
@@ -169,7 +278,67 @@ function parseCliArgs(): CliParams {
       description = args[++i];
     } else if (arg === '--async') {
       asyncMode = true;
+    } else if (arg === '--single-request') {
+      singleRequest = true;
+    } else if (arg === '--no-flex') {
+      flex = false;
+    } else if (arg === '--batch') {
+      batch = true;
+    } else if (/^--definitions-(min-|max-)?count(=|$)/.test(arg)) {
+      const eqIdx = arg.indexOf('=');
+      const option = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+      const value = parsePositiveInt(option, eqIdx >= 0 ? arg.slice(eqIdx + 1) : args[++i]);
+      if (option === '--definitions-count') definitionsCount = value;
+      else if (option === '--definitions-min-count') definitionsMin = value;
+      else definitionsMax = value;
+    } else if (arg.split('=')[0] in llmOptions) {
+      const eqIdx = arg.indexOf('=');
+      if (eqIdx >= 0) setLlm(arg.slice(0, eqIdx), arg.slice(eqIdx + 1));
+      else setLlm(arg, args[++i]);
+    } else if (arg.startsWith('--definer-app=')) {
+      setDefinerApp(arg.split('=')[1]);
+    } else if (arg === '--definer-app') {
+      setDefinerApp(args[++i]);
+    } else if (arg.startsWith('--translator-app=')) {
+      setTranslatorApp(arg.split('=')[1]);
+    } else if (arg === '--translator-app') {
+      setTranslatorApp(args[++i]);
+    } else {
+      throw new Error(`Unknown option: ${arg}. Run with --help to see the available options.`);
     }
+  }
+
+  let definitions: DefinitionsCount | undefined;
+  if (definitionsCount !== undefined) {
+    if (definitionsMin !== undefined || definitionsMax !== undefined) {
+      throw new Error('--definitions-count cannot be combined with --definitions-min-count or --definitions-max-count.');
+    }
+    definitions = { min: definitionsCount, max: definitionsCount };
+  } else if (definitionsMin !== undefined || definitionsMax !== undefined) {
+    if (definitionsMin !== undefined && definitionsMax !== undefined && definitionsMin > definitionsMax) {
+      throw new Error(`--definitions-min-count (${definitionsMin}) is greater than --definitions-max-count (${definitionsMax}).`);
+    }
+    definitions = { min: definitionsMin, max: definitionsMax };
+  }
+  if (batch && !singleRequest) {
+    throw new Error('--batch works only with --single-request.');
+  }
+  if (singleRequest && definitions?.max === undefined) {
+    throw new Error('--single-request needs --definitions-count or --definitions-max-count to size its LLM requests.');
+  }
+
+  // Refuse options the chosen mode would silently ignore
+  const unused = singleRequest
+    ? (['wordsLlm', 'filterLlm', 'definerApp', 'definerLlm'] as const)
+    : (['dictionaryLlm'] as const);
+  const unusedSet = unused.filter((key) => services[key] !== undefined);
+  if (unusedSet.length > 0) {
+    const flag = (key: string) => `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+    throw new Error(
+      `${unusedSet.map(flag).join(', ')} ${unusedSet.length > 1 ? 'are' : 'is'} not used ${
+        singleRequest ? 'with --single-request' : 'without --single-request'
+      }.`
+    );
   }
 
   const languages = Array.from(new Set(rawLanguages));
@@ -189,6 +358,11 @@ function parseCliArgs(): CliParams {
     title,
     description,
     asyncMode,
+    singleRequest,
+    services,
+    definitions,
+    flex,
+    batch,
   };
 }
 
@@ -199,7 +373,13 @@ interface Combination {
 }
 
 async function main() {
-  const params = parseCliArgs();
+  let params: CliParams;
+  try {
+    params = parseCliArgs();
+  } catch (error: unknown) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
 
   if (params.languages.length === 0) {
     console.error('Error: --language is required.');
@@ -240,6 +420,15 @@ async function main() {
   console.log(`- Themes:       ${params.themes.length > 0 ? params.themes.join(', ') : 'none'}`);
   console.log(`- Word counts:  ${params.wordCounts.join(', ')} (${params.wordCounts.length} preset(s) per combination)`);
   console.log(`- Translations: ${params.translationLanguages ? params.translationLanguages.join(', ') : 'all available languages'}`);
+  console.log(`- Generation:   ${params.singleRequest ? 'single LLM request per batch' : 'pipeline'}`);
+  const effectiveFlex = params.flex && !params.batch;
+  const resolvedServices = resolvePresetServices(params.services, effectiveFlex);
+  for (const line of describePresetServices(resolvedServices, params.singleRequest, params.batch)) {
+    console.log(`    ${line}`);
+  }
+  for (const warning of flexWarnings(resolvedServices, params.singleRequest, effectiveFlex)) {
+    console.warn(`⚠️  ${warning}`);
+  }
   console.log(`- Combinations: ${combinations.length}`);
   console.log(`- Total tasks:  ${totalRuns}`);
   console.log(`============================================================\n`);
@@ -281,6 +470,11 @@ async function main() {
             title: presetTitle,
             description: params.description,
             translationLanguages: params.translationLanguages,
+            singleRequest: params.singleRequest,
+            services: params.services,
+            definitions: params.definitions,
+            flex: params.flex,
+            batch: params.batch,
           });
 
           console.log(
@@ -369,6 +563,11 @@ async function main() {
           description: params.description,
           excludedWords: usedWords,
           translationLanguages: params.translationLanguages,
+          singleRequest: params.singleRequest,
+          services: params.services,
+          definitions: params.definitions,
+          flex: params.flex,
+          batch: params.batch,
           onProgress: (msg) => console.log(msg),
         });
 

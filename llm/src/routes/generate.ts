@@ -14,6 +14,7 @@ const GenerateRequestSchema = z.object({
     z.string().min(1, 'jsonFormat description is required'),
     z.record(z.string(), z.unknown()),
   ]),
+  serviceTier: z.enum(['standard', 'flex'] as const).optional(),
 });
 
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -34,7 +35,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       return;
     }
 
-    const { prompt, provider, model, jsonFormat } = parseResult.data;
+    const { prompt, provider, model, jsonFormat, serviceTier } = parseResult.data;
 
     const formatStr = typeof jsonFormat === 'string' ? jsonFormat : JSON.stringify(jsonFormat);
     const hash = crypto
@@ -56,6 +57,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       prompt,
       model,
       jsonFormat,
+      serviceTier,
     });
 
     // Cache for 1 year
