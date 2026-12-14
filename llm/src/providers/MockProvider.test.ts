@@ -64,4 +64,59 @@ describe('MockProvider', () => {
     expect(result).toHaveProperty('mock', true);
     expect(result).toHaveProperty('model', 'test-model');
   });
+
+  it('should generate full dictionary entries for single-request / Batch API schema', async () => {
+    const provider = new MockProvider();
+    const result = (await provider.generate({
+      prompt:
+        'Build a learner\'s dictionary of exactly 3 unique words in language "en" strictly for CEFR proficiency level "A2". Do not include any of the following words: apple.',
+      model: 'mock',
+      jsonFormat: {
+        type: 'object',
+        properties: {
+          words: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                word: { type: 'string' },
+                definitions: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: {
+                    type: 'object',
+                    properties: {
+                      text: { type: 'string' },
+                      translations: {
+                        type: 'object',
+                        properties: { ru: { type: 'string' }, de: { type: 'string' } },
+                        required: ['ru', 'de'],
+                      },
+                    },
+                    required: ['text', 'translations'],
+                  },
+                },
+              },
+              required: ['word', 'definitions'],
+            },
+          },
+        },
+        required: ['words'],
+      },
+    })) as { words: Array<{ word: string; definitions: Array<{ text: string; translations: Record<string, string> }> }> };
+
+    expect(result.words).toHaveLength(3);
+    expect(result.words.map((w) => w.word)).toEqual(['banana', 'orange', 'water']);
+    for (const item of result.words) {
+      expect(item.definitions).toHaveLength(3);
+      for (const def of item.definitions) {
+        expect(def.text).toContain('***');
+        expect(def.translations).toEqual({
+          ru: expect.stringContaining('[ru]'),
+          de: expect.stringContaining('[de]'),
+        });
+      }
+    }
+  });
 });

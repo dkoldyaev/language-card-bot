@@ -155,10 +155,39 @@ model Preset {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  words       Word[]
-  definitions Definition[]
+  words           Word[]
+  definitions     Definition[]
+  targetTasks     PresetGenerationTask[] @relation("TargetPreset")
+  resultingTasks  PresetGenerationTask[] @relation("ResultPreset")
 
   @@index([forLanguage, createdAt(sort: Desc)])
+}
+
+enum PresetGenerationTaskStatus {
+  PENDING
+  WAITING_BATCH
+  SUCCEEDED
+  FAILED
+}
+
+/// Persistent draft and state machine for asynchronous Batch API preset generation.
+model PresetGenerationTask {
+  id             Int                        @id @default(autoincrement())
+  status         PresetGenerationTaskStatus @default(PENDING)
+  language       String
+  targetPresetId Int?                       @map("target_preset_id")
+  resultPresetId Int?                       @map("result_preset_id")
+  options        Json
+  state          Json
+  activeBatchId  String?                    @map("active_batch_id")
+  error          String?
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+
+  targetPreset Preset? @relation("TargetPreset", fields: [targetPresetId], references: [id], onDelete: SetNull)
+  resultPreset Preset? @relation("ResultPreset", fields: [resultPresetId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
 }
 
 model QuizAttempt {

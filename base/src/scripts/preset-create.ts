@@ -12,6 +12,7 @@ import {
   TRANSLATOR_APPS,
   type TranslatorApp,
 } from '../features/preset/preset.type';
+import { createAndEnqueuePresetBatchTask } from '../features/preset/preset_batch_task.service';
 import {
   describePresetServices,
   flexWarnings,
@@ -86,10 +87,12 @@ Cost:
   --no-flex                     Call Gemini at the standard tier. By default Gemini stages use
                                 Flex inference: half price, but each request may take minutes.
                                 Mistral has no Flex: its stages run at the standard tier (warned).
-  --batch                       With --single-request: send the requests as one batch job of the
-                                provider (Gemini or Mistral; half price, may take up to ~24 h; the
-                                command waits). Required when the dictionary does not fit into one
-                                response (words × definitions × languages). Flex does not apply.
+  --batch                       With --single-request: run generation via a persistent PostgreSQL
+                                PresetGenerationTask draft and chained BullMQ jobs (submitPresetBatch ->
+                                delayed pollPresetBatch) using the provider's Batch API (Gemini or Mistral;
+                                half price, may take up to ~24 h; nothing is held in memory).
+                                Always runs asynchronously via BullMQ. Required when the dictionary does
+                                not fit into one response (words × definitions × languages). Flex does not apply.
 
 LLMs and services (an LLM is given as <provider>:<model>, provider: mistral | gemini | mock):
   --llm <provider:model>        LLM for every stage below that is not set explicitly.
@@ -412,9 +415,18 @@ async function main() {
   }
 
   const totalRuns = combinations.length * params.wordCounts.length;
+  const isQueuedRun = params.asyncMode || params.batch;
   console.log(`\n============================================================`);
-  console.log(`Preset Creation Plan (${params.asyncMode ? 'ASYNC / QUEUED' : 'SYNC'}):`);
-  console.log(`- Mode:         ${params.asyncMode ? 'Asynchronous (BullMQ queue jobs)' : 'Synchronous'}`);
+  console.log(`Preset Creation Plan (${isQueuedRun ? 'ASYNC / QUEUED' : 'SYNC'}):`);
+  console.log(
+    `- Mode:         ${
+      params.batch
+        ? 'Asynchronous Batch Chain (Postgres PresetGenerationTask + BullMQ submit/poll jobs)'
+        : params.asyncMode
+          ? 'Asynchronous (BullMQ queue jobs)'
+          : 'Synchronous'
+    }`
+  );
   console.log(`- Languages:    ${params.languages.join(', ')}`);
   console.log(`- Levels:       ${params.levels.length > 0 ? params.levels.join(', ') : 'any'}`);
   console.log(`- Themes:       ${params.themes.length > 0 ? params.themes.join(', ') : 'none'}`);
@@ -433,7 +445,7 @@ async function main() {
   console.log(`- Total tasks:  ${totalRuns}`);
   console.log(`============================================================\n`);
 
-  if (params.asyncMode) {
+  if (isQueuedRun) {
     try {
       let queuedCount = 0;
       for (const combo of combinations) {
@@ -461,7 +473,7 @@ async function main() {
             presetTitle = `Preset ${language.toUpperCase()}${themePart}${levelPart} #${partNumber} - ${wordsCount} words`;
           }
 
-          const job = await enqueueGeneratePreset({
+          const jobInput = {
             language,
             presetId: params.presetId,
             wordsCount,
@@ -475,20 +487,36 @@ async function main() {
             definitions: params.definitions,
             flex: params.flex,
             batch: params.batch,
-          });
+          };
 
-          console.log(
-            `[Queued ${queuedCount}/${totalRuns}] Job #${job.id} for language: "${language}"` +
-              `${level ? `, level: "${level}"` : ''}` +
-              `${theme ? `, theme: "${theme}"` : ''}` +
-              ` (target: ${wordsCount} words)`
-          );
+          if (params.batch) {
+            const task = await createAndEnqueuePresetBatchTask(jobInput, (msg) => console.log(`  ${msg}`));
+            console.log(
+              `[Queued ${queuedCount}/${totalRuns}] PresetGenerationTask #${task.id} for language: "${language}"` +
+                `${level ? `, level: "${level}"` : ''}` +
+                `${theme ? `, theme: "${theme}"` : ''}` +
+                ` (target: ${wordsCount} words)`
+            );
+          } else {
+            const job = await enqueueGeneratePreset(jobInput);
+            console.log(
+              `[Queued ${queuedCount}/${totalRuns}] Job #${job.id} for language: "${language}"` +
+                `${level ? `, level: "${level}"` : ''}` +
+                `${theme ? `, theme: "${theme}"` : ''}` +
+                ` (target: ${wordsCount} words)`
+            );
+          }
         }
       }
 
       console.log(`\n============================================================`);
-      console.log(`✅ Successfully enqueued ${queuedCount} preset generation job(s) in BullMQ!`);
-      console.log(`The app container worker will process each job asynchronously with automatic exponential retries.`);
+      if (params.batch) {
+        console.log(`✅ Successfully created ${queuedCount} persistent PresetGenerationTask(s) in PostgreSQL and enqueued batch jobs in BullMQ!`);
+        console.log(`The app container worker will submit provider batches and poll them via delayed BullMQ jobs without holding state in memory.`);
+      } else {
+        console.log(`✅ Successfully enqueued ${queuedCount} preset generation job(s) in BullMQ!`);
+        console.log(`The app container worker will process each job asynchronously with automatic exponential retries.`);
+      }
       console.log(`============================================================`);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);

@@ -1,17 +1,138 @@
 import { env } from '../core/env';
-import type { BatchRequestInput, BatchStatus, GenerateOptions, ILLMProvider, ModelInfo } from '../core/ILLMProvider';
+import type {
+  BatchRequestInput,
+  BatchRequestResult,
+  BatchStatus,
+  GenerateOptions,
+  ILLMProvider,
+  ModelInfo,
+} from '../core/ILLMProvider';
 
 /** Same order of magnitude as real Gemini models, so size checks behave realistically in tests. */
 const MOCK_OUTPUT_TOKEN_LIMIT = 65536;
 
-/** Mock batch jobs finish at once; kept in memory for the lifetime of the process. */
-const mockBatches = new Map<string, BatchStatus>();
+interface MockBatchEntry {
+  model: string;
+  requests: BatchRequestInput[];
+  readyAtMs: number;
+  pendingChecksRemaining: number;
+  resolvedResults?: BatchRequestResult[];
+  failedError?: string;
+}
+
+/**
+ * Emulates asynchronous provider batch jobs across HTTP create & poll requests.
+ * Jobs start in `running` state and transition to `succeeded` once their polling/time threshold is met.
+ */
+const mockBatches = new Map<string, MockBatchEntry>();
+let nextMockBatchSeq = 0;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+interface SingleRequestDictionarySchemaInfo {
+  isDictionaryFormat: boolean;
+  minDefinitions: number;
+  maxDefinitions: number;
+  targetLanguages: string[];
+}
+
+/**
+ * Inspects `jsonFormat` to detect single-request preset dictionary generation:
+ * `{ properties: { words: { items: { properties: { word, definitions: { items: { properties: { text, translations } } } } } } } }`
+ */
+function inspectDictionaryFormat(jsonFormat: GenerateOptions['jsonFormat']): SingleRequestDictionarySchemaInfo {
+  let parsed: unknown = jsonFormat;
+  if (typeof jsonFormat === 'string') {
+    try {
+      parsed = JSON.parse(jsonFormat);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.properties) || !isRecord(parsed.properties.words)) {
+    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
+  }
+  const wordsSchema = parsed.properties.words;
+  const wordItem = isRecord(wordsSchema.items) ? wordsSchema.items : undefined;
+  const wordProps = wordItem && isRecord(wordItem.properties) ? wordItem.properties : undefined;
+  const defsSchema = wordProps && isRecord(wordProps.definitions) ? wordProps.definitions : undefined;
+  if (!defsSchema) {
+    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
+  }
+
+  const defItem = isRecord(defsSchema.items) ? defsSchema.items : undefined;
+  const defProps = defItem && isRecord(defItem.properties) ? defItem.properties : undefined;
+  if (!defProps || !('text' in defProps) || !('translations' in defProps)) {
+    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
+  }
+
+  const rawMin = typeof defsSchema.minItems === 'number' && defsSchema.minItems >= 1 ? defsSchema.minItems : undefined;
+  const rawMax = typeof defsSchema.maxItems === 'number' && defsSchema.maxItems >= 1 ? defsSchema.maxItems : undefined;
+  const minDefinitions = rawMin ?? 1;
+  const maxDefinitions = rawMax ?? Math.max(minDefinitions, 2);
+
+  const translationsSchema = isRecord(defProps.translations) ? defProps.translations : undefined;
+  let targetLanguages: string[] = [];
+  if (translationsSchema && Array.isArray(translationsSchema.required)) {
+    targetLanguages = translationsSchema.required.filter((l): l is string => typeof l === 'string');
+  } else if (translationsSchema && isRecord(translationsSchema.properties)) {
+    targetLanguages = Object.keys(translationsSchema.properties);
+  }
+
+  return {
+    isDictionaryFormat: true,
+    minDefinitions,
+    maxDefinitions,
+    targetLanguages,
+  };
+}
+
+function selectUniqueMockWords(prompt: string): string[] {
+  const countMatch = prompt.match(/(\d+)\s+(?:common\s+)?(?:unique\s+)?words/i);
+  const count = countMatch ? Math.min(parseInt(countMatch[1], 10), 200) : 5;
+
+  const excludedMatch =
+    prompt.match(/exclude:[^.\n]+/i) || prompt.match(/not include any of the following words:\s*([^.\n]+)/i);
+  const excluded = new Set<string>();
+  if (excludedMatch) {
+    excludedMatch[1]
+      .split(',')
+      .map((w) => w.trim().toLowerCase())
+      .forEach((w) => {
+        if (w) excluded.add(w);
+      });
+  }
+
+  const defaultWords = [
+    'apple', 'banana', 'orange', 'water', 'bread', 'house', 'tree', 'cat', 'dog', 'sun',
+    'book', 'car', 'city', 'friend', 'school', 'table', 'chair', 'time', 'door', 'road',
+    'light', 'music', 'family', 'child', 'hand', 'eye', 'world', 'room', 'mother', 'father',
+  ];
+
+  const words: string[] = [];
+  let idx = 0;
+  while (words.length < count && idx < 5000) {
+    const candidate = idx < defaultWords.length ? defaultWords[idx] : `word${idx + 1}`;
+    if (!excluded.has(candidate)) {
+      words.push(candidate);
+    }
+    idx++;
+  }
+  return words;
+}
+
+export function resetMockBatches(): void {
+  mockBatches.clear();
+  nextMockBatchSeq = 0;
+}
 
 export class MockProvider implements ILLMProvider {
   private timeout: number;
 
   constructor() {
-    this.timeout = parseInt(env.MOCK_TIMEOUT || '0', 10);
+    this.timeout = env.MOCK_TIMEOUT ? parseInt(env.MOCK_TIMEOUT, 10) : 0;
   }
 
   async getModelInfo(_model: string): Promise<ModelInfo> {
@@ -19,20 +140,52 @@ export class MockProvider implements ILLMProvider {
   }
 
   async createBatch(model: string, requests: BatchRequestInput[]): Promise<string> {
-    const id = `mock-batch-${mockBatches.size + 1}`;
-    const results = await Promise.all(
-      requests.map(async (request) => ({ data: await this.generate({ ...request, model }) }))
-    );
-    mockBatches.set(id, { state: 'succeeded', results });
+    nextMockBatchSeq++;
+    const id = `mock-batch-${nextMockBatchSeq}`;
+    // Emulate real async provider Batch API behavior:
+    // - Always returns `running` on the first status poll so the delayed poll chain is exercised end-to-end.
+    // - Also respects MOCK_TIMEOUT if a longer processing delay is configured.
+    mockBatches.set(id, {
+      model,
+      requests,
+      readyAtMs: Date.now() + this.timeout,
+      pendingChecksRemaining: 1,
+    });
     return id;
   }
 
   async getBatch(id: string): Promise<BatchStatus> {
-    const batch = mockBatches.get(id);
-    if (!batch) {
+    const entry = mockBatches.get(id);
+    if (!entry) {
       return { state: 'failed', error: `Unknown mock batch ${id}` };
     }
-    return batch;
+    if (entry.failedError) {
+      return { state: 'failed', error: entry.failedError };
+    }
+    if (entry.resolvedResults) {
+      return { state: 'succeeded', results: entry.resolvedResults };
+    }
+
+    if (entry.pendingChecksRemaining > 0) {
+      entry.pendingChecksRemaining--;
+      return { state: 'running' };
+    }
+    if (Date.now() < entry.readyAtMs) {
+      return { state: 'running' };
+    }
+
+    const results: BatchRequestResult[] = await Promise.all(
+      entry.requests.map(async (request) => {
+        try {
+          const data = await this.generate({ ...request, model: entry.model });
+          return { data };
+        } catch (err: unknown) {
+          return { error: err instanceof Error ? err.message : String(err) };
+        }
+      })
+    );
+    entry.resolvedResults = results;
+    return { state: 'succeeded', results };
   }
 
   async generate(options: GenerateOptions): Promise<unknown> {
@@ -40,8 +193,38 @@ export class MockProvider implements ILLMProvider {
       await new Promise((resolve) => setTimeout(resolve, this.timeout));
     }
 
-    const formatStr = typeof options.jsonFormat === 'string' 
-      ? options.jsonFormat 
+    // Single-request / Batch API dictionary schema (words with masked definitions and translations map)
+    const dictInfo = inspectDictionaryFormat(options.jsonFormat);
+    if (dictInfo.isDictionaryFormat) {
+      const words = selectUniqueMockWords(options.prompt);
+      const definitionsPerWord = Math.min(dictInfo.maxDefinitions, Math.max(dictInfo.minDefinitions, 1));
+      let langs = dictInfo.targetLanguages;
+      if (langs.length === 0) {
+        const promptLangMatch = options.prompt.match(/each of these languages:\s*([^.\n]+)/i);
+        if (promptLangMatch) {
+          langs = promptLangMatch[1]
+            .split(',')
+            .map((l) => l.trim().toLowerCase())
+            .filter((l) => l.length > 0);
+        }
+      }
+
+      return {
+        words: words.map((word) => ({
+          word,
+          definitions: Array.from({ length: definitionsPerWord }, (_, defIdx) => {
+            const text = `A clear mock explanation #${defIdx + 1} describing *** in everyday context`;
+            const translations = Object.fromEntries(
+              langs.map((lang) => [lang, `[${lang}] Mock translation #${defIdx + 1} for ***`])
+            );
+            return { text, translations };
+          }),
+        })),
+      };
+    }
+
+    const formatStr = typeof options.jsonFormat === 'string'
+      ? options.jsonFormat
       : JSON.stringify(options.jsonFormat);
 
     // If schema specifies keywords, return extracted keywords (MUST be English, target word first)
@@ -69,8 +252,43 @@ export class MockProvider implements ILLMProvider {
       };
     }
 
-    // If schema specifies filteredDefinitions, return filtered definitions
+    // If schema specifies filteredDefinitions (batch or single), return filtered definitions
     if (formatStr.includes('filteredDefinitions')) {
+      // Batch filter format: { properties: { results: { items: { properties: { word, filteredDefinitions } } } } }
+      if (formatStr.includes('"results"')) {
+        const arrayMatch = options.prompt.match(/evaluate the following definitions for the words:\s*(\[[\s\S]*?\])\n\nTasks:/i);
+        if (arrayMatch) {
+          try {
+            const parsedItems = JSON.parse(arrayMatch[1]) as Array<{ word?: string; definitions?: string[] }>;
+            if (Array.isArray(parsedItems)) {
+              return {
+                results: parsedItems.map((item) => {
+                  const w = String(item.word ?? '').trim();
+                  const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                  const regex = escaped
+                    ? new RegExp(`(?<=^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'gui')
+                    : null;
+                  const rawDefs = Array.isArray(item.definitions) && item.definitions.length > 0
+                    ? item.definitions
+                    : [`[Mock LLM: ${options.model}] Definition for ${w}`];
+                  return {
+                    word: w,
+                    filteredDefinitions: rawDefs.map((d) => {
+                      const masked = regex ? String(d).replace(regex, '***') : String(d);
+                      return masked.replace(/\*\*\*/g, '').trim().length > 0
+                        ? masked
+                        : `A mock learner definition explaining *** (${options.model})`;
+                    }),
+                  };
+                }),
+              };
+            }
+          } catch {
+            // fall through to single-word handling
+          }
+        }
+      }
+
       const wordMatch = options.prompt.match(/Target word:\s*"([^"]+)"/i) || options.prompt.match(/word\s+"([^"]+)"/i);
       const targetWord = wordMatch ? wordMatch[1].trim() : '';
 
@@ -103,32 +321,7 @@ export class MockProvider implements ILLMProvider {
 
     // If schema specifies words, return words array
     if (formatStr.includes('words')) {
-      const countMatch = options.prompt.match(/(\d+)\s+(?:unique\s+)?words/i);
-      const count = countMatch ? Math.min(parseInt(countMatch[1], 10), 100) : 5;
-
-      const excludedMatch = options.prompt.match(/exclude:[^.\n]+/i) || options.prompt.match(/not include any of the following words:\s*([^.\n]+)/i);
-      const excluded = new Set<string>();
-      if (excludedMatch) {
-        excludedMatch[1].split(',').map(w => w.trim().toLowerCase()).forEach(w => {excluded.add(w)});
-      }
-
-      const defaultWords = [
-        'apple', 'banana', 'orange', 'water', 'bread', 'house', 'tree', 'cat', 'dog', 'sun',
-        'book', 'car', 'city', 'friend', 'school', 'table', 'chair', 'time', 'door', 'road',
-        'light', 'music', 'family', 'child', 'hand', 'eye', 'world', 'room', 'mother', 'father'
-      ];
-
-      const words: string[] = [];
-      let idx = 0;
-      while (words.length < count && idx < 200) {
-        const candidate = idx < defaultWords.length ? defaultWords[idx] : `word${idx + 1}`;
-        if (!excluded.has(candidate)) {
-          words.push(candidate);
-        }
-        idx++;
-      }
-
-      return { words };
+      return { words: selectUniqueMockWords(options.prompt) };
     }
 
     // If schema specifies definitions, return definitions

@@ -1,16 +1,47 @@
 import { type Job, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { env } from '../../core/env';
-import { type GeneratePresetJobData, PRESET_QUEUE_NAME } from './preset.queue';
+import {
+  type GeneratePresetJobData,
+  PRESET_JOB_NAMES,
+  PRESET_QUEUE_NAME,
+  type PresetBatchTaskJobData,
+  type PresetQueueJobData,
+} from './preset.queue';
+import {
+  createAndEnqueuePresetBatchTask,
+  markPresetBatchTaskFailed,
+  processPollPresetBatch,
+  processSubmitPresetBatch,
+} from './preset_batch_task.service';
 import { generatePreset } from './preset_generator.service';
 
 const redisUrl = env.REDIS_URL;
 export const presetWorkerConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
-export const presetWorker = new Worker<GeneratePresetJobData>(
+export const presetWorker = new Worker<PresetQueueJobData>(
   PRESET_QUEUE_NAME,
-  async (job: Job<GeneratePresetJobData>) => {
-    const data = job.data;
+  async (job: Job<PresetQueueJobData>) => {
+    const log = (msg: string) => console.log(`[presetWorker job #${job.id} (${job.name})] ${msg}`);
+
+    if (job.name === PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH) {
+      const { taskId } = job.data as PresetBatchTaskJobData;
+      return await processSubmitPresetBatch(taskId, log);
+    }
+
+    if (job.name === PRESET_JOB_NAMES.POLL_PRESET_BATCH) {
+      const { taskId } = job.data as PresetBatchTaskJobData;
+      return await processPollPresetBatch(taskId, log);
+    }
+
+    const data = job.data as GeneratePresetJobData;
+
+    // Legacy / fallback safety: if a generatePreset job was enqueued with batch=true, delegate it to the persistent batch task chain
+    if (data.batch) {
+      const task = await createAndEnqueuePresetBatchTask(data, log);
+      return { taskId: task.id };
+    }
+
     console.log(
       `[presetWorker] Starting job #${job.id} for language: "${data.language}"` +
         `${data.levels ? `, levels: "${data.levels.join(',')}"` : ''}` +
@@ -32,8 +63,8 @@ export const presetWorker = new Worker<GeneratePresetJobData>(
       services: data.services,
       definitions: data.definitions,
       flex: data.flex,
-      batch: data.batch,
-      onProgress: (msg) => console.log(`[presetWorker job #${job.id}] ${msg}`),
+      batch: false,
+      onProgress: log,
     });
 
     console.log(`[presetWorker] Successfully completed job #${job.id}: Preset #${result.id} ("${result.title}").`);
@@ -45,9 +76,23 @@ export const presetWorker = new Worker<GeneratePresetJobData>(
   }
 );
 
-presetWorker.on('failed', (job, err) => {
+presetWorker.on('failed', async (job, err) => {
   console.error(
-    `[presetWorker] Job #${job?.id} (attemptsMade: ${job?.attemptsMade}/${job?.opts.attempts}) failed with error:`,
+    `[presetWorker] Job #${job?.id} (${job?.name}, attemptsMade: ${job?.attemptsMade}/${job?.opts.attempts}) failed with error:`,
     err
   );
+
+  if (
+    job &&
+    (job.name === PRESET_JOB_NAMES.SUBMIT_PRESET_BATCH || job.name === PRESET_JOB_NAMES.POLL_PRESET_BATCH) &&
+    job.opts.attempts !== undefined &&
+    job.attemptsMade >= job.opts.attempts
+  ) {
+    const { taskId } = job.data as PresetBatchTaskJobData;
+    if (typeof taskId === 'number') {
+      await markPresetBatchTaskFailed(taskId, err.message).catch((markErr) => {
+        console.error(`[presetWorker] Failed to mark PresetGenerationTask #${taskId} as FAILED:`, markErr);
+      });
+    }
+  }
 });

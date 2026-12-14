@@ -184,12 +184,51 @@ export async function callLlmGenerate(prompt: string, jsonFormat: unknown, llm: 
   return json.data;
 }
 
-type BatchRequestResult = { data: unknown } | { error: string };
+export type BatchRequestResult = { data: unknown } | { error: string };
+
+export type BatchJobStatus =
+  | { state: 'running' }
+  | { state: 'succeeded'; results: BatchRequestResult[] }
+  | { state: 'failed'; error: string };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Status checks of a running batch job that may fail in a row before the command gives up. */
-const MAX_CONSECUTIVE_BATCH_STATUS_ERRORS = 10;
+export const MAX_CONSECUTIVE_BATCH_STATUS_ERRORS = 10;
+
+/** Submits the requests as one provider batch job via the LLM service and returns its job ID. */
+export async function createLlmBatch(llm: LlmSpec, requests: LlmRequest[]): Promise<string> {
+  let created: Response;
+  try {
+    created = await fetch(env.LLM_BATCHES_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: llm.provider, model: llm.model, requests }),
+    });
+  } catch (err: unknown) {
+    throw new Error(`Failed to connect to LLM service at ${env.LLM_BATCHES_API_URL}: ${getErrorMessage(err)}.`);
+  }
+  if (!created.ok) {
+    throw new Error(`LLM batch creation failed for ${formatLlmSpec(llm)} (${created.status}): ${await created.text()}`);
+  }
+  const { id } = (await created.json()) as { id: string };
+  return id;
+}
+
+/** Checks the current status of a submitted provider batch job via the LLM service. */
+export async function getLlmBatchStatus(llm: LlmSpec, id: string): Promise<BatchJobStatus> {
+  const statusUrl = `${env.LLM_BATCHES_API_URL}/${encodeURIComponent(id)}?${new URLSearchParams({ provider: llm.provider })}`;
+  let response: Response;
+  try {
+    response = await fetch(statusUrl);
+  } catch (err: unknown) {
+    throw new Error(getErrorMessage(err));
+  }
+  if (!response.ok) {
+    throw new Error(`(${response.status}) ${await response.text()}`);
+  }
+  return (await response.json()) as BatchJobStatus;
+}
 
 /**
  * Runs the requests as one batch job of the provider (half price; may take up to ~24 h) and
@@ -200,32 +239,23 @@ export async function runLlmBatch(
   requests: LlmRequest[],
   log: (message: string) => void
 ): Promise<BatchRequestResult[]> {
-  const created = await fetch(env.LLM_BATCHES_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: llm.provider, model: llm.model, requests }),
-  });
-  if (!created.ok) {
-    throw new Error(`LLM batch creation failed for ${formatLlmSpec(llm)} (${created.status}): ${await created.text()}`);
-  }
-  const { id } = (await created.json()) as { id: string };
+  const id = await createLlmBatch(llm, requests);
   const startedAt = Date.now();
   log(`Batch job ${id} with ${requests.length} request(s) submitted to ${formatLlmSpec(llm)}; waiting for it...`);
 
   let consecutiveErrors = 0;
   for (;;) {
     await sleep(env.LLM_BATCH_POLL_INTERVAL_MS);
-    const statusUrl = `${env.LLM_BATCHES_API_URL}/${encodeURIComponent(id)}?${new URLSearchParams({ provider: llm.provider })}`;
     // The job keeps running at the provider: a failed status check (provider hiccup, network) is retried
-    let response: Response | undefined;
+    let status: BatchJobStatus | undefined;
     let checkError: string;
     try {
-      response = await fetch(statusUrl);
-      checkError = response.ok ? '' : `(${response.status}) ${await response.text()}`;
+      status = await getLlmBatchStatus(llm, id);
+      checkError = '';
     } catch (err: unknown) {
       checkError = getErrorMessage(err);
     }
-    if (!response?.ok) {
+    if (!status) {
       consecutiveErrors++;
       if (consecutiveErrors >= MAX_CONSECUTIVE_BATCH_STATUS_ERRORS) {
         throw new Error(
@@ -236,10 +266,6 @@ export async function runLlmBatch(
       continue;
     }
     consecutiveErrors = 0;
-    const status = (await response.json()) as
-      | { state: 'running' }
-      | { state: 'succeeded'; results: BatchRequestResult[] }
-      | { state: 'failed'; error: string };
     const minutes = Math.round((Date.now() - startedAt) / 60000);
     if (status.state === 'failed') {
       throw new Error(`LLM batch ${id} failed after ${minutes} min: ${status.error}`);
@@ -861,7 +887,7 @@ export function parseDictionaryEntries(
 }
 
 /** Fills in translations that definitions are missing, one Translator call per target language. */
-async function translateMissingDefinitions(options: {
+export async function translateMissingDefinitions(options: {
   items: PresetWordItem[];
   language: LanguageCode;
   targetLanguages: LanguageCode[];
@@ -902,6 +928,177 @@ async function translateMissingDefinitions(options: {
       }
     }
   }
+}
+
+export function resolveTargetTranslationLanguages(
+  language: LanguageCode,
+  translationLanguages: string[] | undefined
+): LanguageCode[] {
+  const rawTargetLanguages =
+    translationLanguages && translationLanguages.length > 0
+      ? translationLanguages
+          .map((l) => l.trim().toLowerCase())
+          .filter((l): l is LanguageCode => l.length > 0 && l !== language && (SUPPORTED_LANGUAGES as readonly string[]).includes(l))
+      : (SUPPORTED_LANGUAGES as readonly LanguageCode[]).filter((l) => l !== language);
+  return Array.from(new Set(rawTargetLanguages));
+}
+
+export interface LoadedExistingPreset {
+  preset: Preset;
+  existingWords: Set<string>;
+  existingBodyList: PresetWordItem[];
+}
+
+export async function loadExistingPresetForUpdate(
+  presetId: number,
+  language: LanguageCode,
+  log: (message: string) => void
+): Promise<LoadedExistingPreset> {
+  const existingPreset = await prisma.preset.findUnique({
+    where: { id: presetId },
+  });
+
+  if (!existingPreset) {
+    throw new Error(`Preset with ID ${presetId} not found.`);
+  }
+
+  if (existingPreset.forLanguage.toLowerCase() !== language) {
+    throw new Error(
+      `Preset #${presetId} has language "${existingPreset.forLanguage}", which does not match requested language "${language}".`
+    );
+  }
+
+  const existingWords = new Set<string>();
+  const existingBodyList: PresetWordItem[] = [];
+
+  if (Array.isArray(existingPreset.body)) {
+    for (const rawItem of existingPreset.body) {
+      const item = rawItem;
+      if (isRecord(item) && typeof item.word === 'string') {
+        const w = item.word.trim().toLowerCase();
+        const defs: PresetDefItem[] = [];
+        if (Array.isArray(item.definitions)) {
+          for (const d of item.definitions) {
+            if (typeof d === 'string') {
+              const text = d.trim();
+              if (text) defs.push({ text, translations: {} });
+            } else if (isRecord(d) && typeof d.text === 'string') {
+              const text = d.text.trim();
+              const translations: Record<string, string> = {};
+              if (isRecord(d.translations)) {
+                for (const [k, v] of Object.entries(d.translations)) {
+                  if (typeof v === 'string') translations[k] = v;
+                }
+              } else if (typeof d.translation === 'string' && d.translation.trim()) {
+                const fallbackLang = language === 'ru' ? 'en' : 'ru';
+                translations[fallbackLang] = d.translation.trim();
+              }
+              if (text) defs.push({ text, translations });
+            }
+          }
+        }
+        existingWords.add(w);
+        existingBodyList.push({ word: item.word.trim(), definitions: defs });
+      }
+    }
+  }
+  log(
+    `Loaded existing preset #${presetId} with ${existingWords.size} word(s); they are excluded from the LLM requests.`
+  );
+
+  return { preset: existingPreset, existingWords, existingBodyList };
+}
+
+export async function finalizePreset(options: {
+  language: LanguageCode;
+  presetId: number | undefined;
+  existingBodyList: PresetWordItem[];
+  collectedItems: PresetWordItem[];
+  targetLanguages: LanguageCode[];
+  translator: TranslatorService;
+  levels: Array<string | undefined>;
+  theme: string | undefined;
+  title: string | undefined;
+  description: string | undefined;
+  log: (message: string) => void;
+}): Promise<PresetDto> {
+  const {
+    language,
+    presetId,
+    existingBodyList,
+    collectedItems,
+    targetLanguages,
+    translator,
+    levels,
+    theme,
+    title: customTitle,
+    description: customDescription,
+    log,
+  } = options;
+
+  if (presetId) {
+    log(`Updating preset #${presetId}...`);
+
+    const mergedBody: PresetWordItem[] = [...existingBodyList, ...collectedItems];
+
+    await translateMissingDefinitions({
+      items: mergedBody,
+      language,
+      targetLanguages,
+      translator,
+      log,
+    });
+
+    const updated = await prisma.preset.update({
+      where: { id: presetId },
+      data: {
+        body: mergedBody as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await invalidatePresetsCache();
+
+    log(`Preset #${presetId} successfully updated with ${mergedBody.length} total words.`);
+    return formatPreset(updated);
+  }
+
+  log(`Creating new preset for language "${language}"...`);
+
+  const newBody: PresetWordItem[] = [...collectedItems];
+
+  if (targetLanguages.length > 0) {
+    log(`\nTranslating missing definitions from "${language}" to: [${targetLanguages.join(', ')}]...`);
+  }
+  await translateMissingDefinitions({
+    items: newBody,
+    language,
+    targetLanguages,
+    translator,
+    log,
+  });
+
+  const validLevels = levels.filter((level): level is string => Boolean(level));
+  const themePart = theme ? ` - ${theme}` : '';
+  const levelPart = validLevels.length > 0 ? ` (${validLevels.join(', ')})` : '';
+  const defaultTitle = `Preset ${language.toUpperCase()}${themePart}${levelPart} - ${newBody.length} words`.trim();
+  const title = customTitle?.trim() || defaultTitle;
+  const defaultDesc = theme ? `Theme: ${theme}` : null;
+  const description = customDescription?.trim() || defaultDesc;
+
+  const created = await prisma.preset.create({
+    data: {
+      title,
+      description,
+      forLanguage: language,
+      type: 'word-definition',
+      body: newBody as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  await invalidatePresetsCache();
+
+  log(`Preset #${created.id} ("${created.title}") successfully created with ${newBody.length} words.`);
+  return formatPreset(created);
 }
 
 export async function generatePreset(options: GeneratePresetOptions): Promise<PresetDto> {
@@ -946,13 +1143,7 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
   }
 
   // Determine target translation languages
-  const rawTargetLanguages =
-    options.translationLanguages && options.translationLanguages.length > 0
-      ? options.translationLanguages
-          .map((l) => l.trim().toLowerCase())
-          .filter((l): l is LanguageCode => l.length > 0 && l !== language && (SUPPORTED_LANGUAGES as readonly string[]).includes(l))
-      : (SUPPORTED_LANGUAGES as readonly LanguageCode[]).filter((l) => l !== language);
-  const targetLanguages: LanguageCode[] = Array.from(new Set(rawTargetLanguages));
+  const targetLanguages = resolveTargetTranslationLanguages(language, options.translationLanguages);
 
   let requestPlan: DictionaryRequestPlan | undefined;
   if (singleRequest && maxDefinitions !== undefined) {
@@ -980,59 +1171,13 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
   }
 
   // If presetId is specified, verify it exists and load existing words & definitions
-  let existingPreset: Preset | null = null;
-  const existingWords = new Set<string>(); // lowercase words already in the preset being updated
-  const existingBodyList: PresetWordItem[] = [];
+  let existingWords = new Set<string>(); // lowercase words already in the preset being updated
+  let existingBodyList: PresetWordItem[] = [];
 
   if (options.presetId) {
-    existingPreset = await prisma.preset.findUnique({
-      where: { id: options.presetId },
-    });
-
-    if (!existingPreset) {
-      throw new Error(`Preset with ID ${options.presetId} not found.`);
-    }
-
-    if (existingPreset.forLanguage.toLowerCase() !== language) {
-      throw new Error(
-        `Preset #${options.presetId} has language "${existingPreset.forLanguage}", which does not match requested language "${language}".`
-      );
-    }
-
-    if (Array.isArray(existingPreset.body)) {
-      for (const rawItem of existingPreset.body) {
-        const item = rawItem;
-        if (isRecord(item) && typeof item.word === 'string') {
-          const w = item.word.trim().toLowerCase();
-          const defs: PresetDefItem[] = [];
-          if (Array.isArray(item.definitions)) {
-            for (const d of item.definitions) {
-              if (typeof d === 'string') {
-                const text = d.trim();
-                if (text) defs.push({ text, translations: {} });
-              } else if (isRecord(d) && typeof d.text === 'string') {
-                const text = d.text.trim();
-                const translations: Record<string, string> = {};
-                if (isRecord(d.translations)) {
-                  for (const [k, v] of Object.entries(d.translations)) {
-                    if (typeof v === 'string') translations[k] = v;
-                  }
-                } else if (typeof d.translation === 'string' && d.translation.trim()) {
-                  const fallbackLang = language === 'ru' ? 'en' : 'ru';
-                  translations[fallbackLang] = d.translation.trim();
-                }
-                if (text) defs.push({ text, translations });
-              }
-            }
-          }
-          existingWords.add(w);
-          existingBodyList.push({ word: item.word.trim(), definitions: defs });
-        }
-      }
-    }
-    log(
-      `Loaded existing preset #${options.presetId} with ${existingWords.size} word(s); they are excluded from the LLM requests.`
-    );
+    const loaded = await loadExistingPresetForUpdate(options.presetId, language, log);
+    existingWords = loaded.existingWords;
+    existingBodyList = loaded.existingBodyList;
   }
 
   // Global map of words collected during this entire run: word -> definitions
@@ -1215,76 +1360,24 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
 
   log(`\nCollection completed. Total unique words collected in this run: ${runCollectedWords.size}.`);
 
-  // Save preset
-  if (options.presetId && existingPreset) {
-    log(`Updating preset #${options.presetId}...`);
-
-    // Words already in the preset were excluded, so every collected word is new: append them
-    for (const [word, defs] of runCollectedWords.entries()) {
-      existingBodyList.push({ word, definitions: defs });
-    }
-
-    await translateMissingDefinitions({
-      items: existingBodyList,
-      language,
-      targetLanguages,
-      translator: services.translator,
-      log,
-    });
-
-    const updated = await prisma.preset.update({
-      where: { id: options.presetId },
-      data: {
-        body: existingBodyList as unknown as Prisma.InputJsonValue,
-      },
-    });
-
-    await invalidatePresetsCache();
-
-    log(`Preset #${options.presetId} successfully updated with ${existingBodyList.length} total words.`);
-    return formatPreset(updated);
-  }
-
-  log(`Creating new preset for language "${language}"...`);
-
-  const newBody: PresetWordItem[] = Array.from(runCollectedWords.entries()).map(([word, definitions]) => ({
+  const collectedItems: PresetWordItem[] = Array.from(runCollectedWords.entries()).map(([word, definitions]) => ({
     word,
     definitions,
   }));
 
-  if (targetLanguages.length > 0) {
-    log(`\nTranslating missing definitions from "${language}" to: [${targetLanguages.join(', ')}]...`);
-  }
-  await translateMissingDefinitions({
-    items: newBody,
+  return finalizePreset({
     language,
+    presetId: options.presetId,
+    existingBodyList,
+    collectedItems,
     targetLanguages,
     translator: services.translator,
+    levels,
+    theme,
+    title: options.title,
+    description: options.description,
     log,
   });
-
-  const validLevels = levels.filter(Boolean);
-  const themePart = theme ? ` - ${theme}` : '';
-  const levelPart = validLevels.length > 0 ? ` (${validLevels.join(', ')})` : '';
-  const defaultTitle = `Preset ${language.toUpperCase()}${themePart}${levelPart} - ${newBody.length} words`.trim();
-  const title = options.title?.trim() || defaultTitle;
-  const defaultDesc = theme ? `Theme: ${theme}` : null;
-  const description = options.description?.trim() || defaultDesc;
-
-  const created = await prisma.preset.create({
-    data: {
-      title,
-      description,
-      forLanguage: language,
-      type: 'word-definition',
-      body: newBody as unknown as Prisma.InputJsonValue,
-    },
-  });
-
-  await invalidatePresetsCache();
-
-  log(`Preset #${created.id} ("${created.title}") successfully created with ${newBody.length} words.`);
-  return formatPreset(created);
 }
 
 /** Pipeline mode: dictionary definitions from the Definer, then filtered and masked by the LLM. */
