@@ -27,11 +27,13 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
     expect(firstPoll.status).toBe(200);
     expect(firstPoll.body).toEqual({ state: 'running' });
 
-    // Second status check transitions to succeeded and returns results in request order
+    // Second status check transitions to succeeded and returns distinct words across sub-requests in request order
     const secondPoll = await request(app).get(`/api/v1/batches/${created.body.id}`).query({ provider: 'mock' });
     expect(secondPoll.status).toBe(200);
     expect(secondPoll.body.state).toBe('succeeded');
     expect(secondPoll.body.results.map((r: { data: { words: string[] } }) => r.data.words.length)).toEqual([2, 3]);
+    const allWords = secondPoll.body.results.flatMap((r: { data: { words: string[] } }) => r.data.words);
+    expect(new Set(allWords).size).toBe(5);
 
     // Subsequent status checks return the cached succeeded results deterministically
     const thirdPoll = await request(app).get(`/api/v1/batches/${created.body.id}`).query({ provider: 'mock' });

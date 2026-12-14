@@ -89,13 +89,13 @@ function inspectDictionaryFormat(jsonFormat: GenerateOptions['jsonFormat']): Sin
   };
 }
 
-function selectUniqueMockWords(prompt: string): string[] {
+function selectUniqueMockWords(prompt: string, batchExcluded?: Set<string>): string[] {
   const countMatch = prompt.match(/(\d+)\s+(?:common\s+)?(?:unique\s+)?words/i);
   const count = countMatch ? Math.min(parseInt(countMatch[1], 10), 200) : 5;
 
   const excludedMatch =
     prompt.match(/exclude:[^.\n]+/i) || prompt.match(/not include any of the following words:\s*([^.\n]+)/i);
-  const excluded = new Set<string>();
+  const excluded = new Set<string>(batchExcluded);
   if (excludedMatch) {
     excludedMatch[1]
       .split(',')
@@ -117,6 +117,7 @@ function selectUniqueMockWords(prompt: string): string[] {
     const candidate = idx < defaultWords.length ? defaultWords[idx] : `word${idx + 1}`;
     if (!excluded.has(candidate)) {
       words.push(candidate);
+      if (batchExcluded) batchExcluded.add(candidate);
     }
     idx++;
   }
@@ -174,21 +175,25 @@ export class MockProvider implements ILLMProvider {
       return { state: 'running' };
     }
 
-    const results: BatchRequestResult[] = await Promise.all(
-      entry.requests.map(async (request) => {
-        try {
-          const data = await this.generate({ ...request, model: entry.model });
-          return { data };
-        } catch (err: unknown) {
-          return { error: err instanceof Error ? err.message : String(err) };
-        }
-      })
-    );
+    const batchExcluded = new Set<string>();
+    const results: BatchRequestResult[] = [];
+    for (const request of entry.requests) {
+      try {
+        const data = await this.generateWithExclusions({ ...request, model: entry.model }, batchExcluded);
+        results.push({ data });
+      } catch (err: unknown) {
+        results.push({ error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     entry.resolvedResults = results;
     return { state: 'succeeded', results };
   }
 
   async generate(options: GenerateOptions): Promise<unknown> {
+    return this.generateWithExclusions(options);
+  }
+
+  private async generateWithExclusions(options: GenerateOptions, batchExcluded?: Set<string>): Promise<unknown> {
     if (this.timeout > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.timeout));
     }
@@ -196,7 +201,7 @@ export class MockProvider implements ILLMProvider {
     // Single-request / Batch API dictionary schema (words with masked definitions and translations map)
     const dictInfo = inspectDictionaryFormat(options.jsonFormat);
     if (dictInfo.isDictionaryFormat) {
-      const words = selectUniqueMockWords(options.prompt);
+      const words = selectUniqueMockWords(options.prompt, batchExcluded);
       const definitionsPerWord = Math.min(dictInfo.maxDefinitions, Math.max(dictInfo.minDefinitions, 1));
       let langs = dictInfo.targetLanguages;
       if (langs.length === 0) {
@@ -321,7 +326,7 @@ export class MockProvider implements ILLMProvider {
 
     // If schema specifies words, return words array
     if (formatStr.includes('words')) {
-      return { words: selectUniqueMockWords(options.prompt) };
+      return { words: selectUniqueMockWords(options.prompt, batchExcluded) };
     }
 
     // If schema specifies definitions, return definitions
