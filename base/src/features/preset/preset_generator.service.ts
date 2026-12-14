@@ -315,6 +315,14 @@ export function planDictionaryRequests(options: {
   return { tokensPerWord, outputTokenLimit, wordsPerRequest };
 }
 
+/** The definitions count as JSON schema bounds of a definitions array: exact count → minItems = maxItems. */
+function definitionsCountSchema(count: DefinitionsCount | undefined): { minItems?: number; maxItems?: number } {
+  return {
+    ...(count?.min !== undefined ? { minItems: count.min } : {}),
+    ...(count?.max !== undefined ? { maxItems: count.max } : {}),
+  };
+}
+
 /** Drops a word below the minimum (null) and trims it down to the maximum. */
 function applyDefinitionsCount<T>(definitions: T[], count: DefinitionsCount | undefined): T[] | null {
   if (count?.min !== undefined && definitions.length < count.min) return null;
@@ -608,9 +616,11 @@ async function filterDefinitionsChunkWithLLM(
   prompt += `3. ${MASK_TARGET_WORD_RULE}\n`;
   const definitionsCount = describeDefinitionsCount(definitions);
   if (definitionsCount) {
-    prompt += `4. Keep ${definitionsCount} definition(s) per word, choosing the most useful ones. If a word cannot get ${definitionsCount} good definitions, return an empty array for it.\n`;
+    prompt += `4. Every word MUST get ${definitionsCount} definition(s). Keep the most useful suitable ones; if fewer suitable ones remain, write additional definitions yourself for other senses of the word, following the same level and masking rules, until the word has ${definitionsCount}.\n`;
+    prompt += `\nReturn a JSON object with a "results" array where each object has "word" and "filteredDefinitions" with ${definitionsCount} definition(s).`;
+  } else {
+    prompt += `\nReturn a JSON object with a "results" array where each object has "word" and "filteredDefinitions". If no definitions match for a word, return an empty array for that word.`;
   }
-  prompt += `\nReturn a JSON object with a "results" array where each object has "word" and "filteredDefinitions". If no definitions match for a word, return an empty array for that word.`;
 
   const jsonFormat = {
     type: 'object',
@@ -623,6 +633,7 @@ async function filterDefinitionsChunkWithLLM(
             word: { type: 'string' },
             filteredDefinitions: {
               type: 'array',
+              ...definitionsCountSchema(definitions),
               items: { type: 'string' },
               description: 'List of informative definitions strictly matching the level with the target word replaced by *** (must never be just "***")',
             },
@@ -771,8 +782,7 @@ export function buildDictionaryRequest(options: DictionaryRequestOptions): LlmRe
             word: { type: 'string' },
             definitions: {
               type: 'array',
-              ...(definitionsCount?.min !== undefined ? { minItems: definitionsCount.min } : {}),
-              ...(definitionsCount?.max !== undefined ? { maxItems: definitionsCount.max } : {}),
+              ...definitionsCountSchema(definitionsCount),
               items: {
                 type: 'object',
                 properties: {

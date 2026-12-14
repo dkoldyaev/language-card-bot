@@ -1476,4 +1476,42 @@ describe('Preset Generator Service', () => {
       expect(body).toHaveLength(20);
     });
   });
+
+  describe('definitions count in the pipeline filter', () => {
+    const filterCall = async (definitions: { min?: number; max?: number }) => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ data: { results: [{ word: 'dog', filteredDefinitions: ['A pet that barks'] }] } }),
+      } as Response);
+      await filterDefinitionsBatchWithLLM({
+        llm: TEST_LLM,
+        language: 'en',
+        items: [{ word: 'dog', definitions: ['A pet that barks'] }],
+        definitions,
+      });
+      return JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
+    };
+
+    it('asks for an exact count in the prompt and the schema, without an empty-array way out', async () => {
+      const body = await filterCall({ min: 10, max: 10 });
+
+      expect(body.prompt).toContain('Every word MUST get exactly 10 definition(s)');
+      expect(body.prompt).toContain('write additional definitions yourself');
+      expect(body.prompt).not.toContain('empty array');
+      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
+        minItems: 10,
+        maxItems: 10,
+      });
+    });
+
+    it('passes min and max to the prompt and the schema', async () => {
+      const body = await filterCall({ min: 2, max: 5 });
+
+      expect(body.prompt).toContain('between 2 and 5 definition(s)');
+      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
+        minItems: 2,
+        maxItems: 5,
+      });
+    });
+  });
 });
