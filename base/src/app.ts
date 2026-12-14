@@ -1,6 +1,7 @@
 import cors from 'cors';
 import dotenv from 'dotenv';
 import express, { type Express } from 'express';
+import swaggerUi from 'swagger-ui-express';
 import addWordRoutes from './features/add_word/add_word.route';
 import addWordBatchRoutes from './features/add_word/add_word_batch.route';
 import authRoutes from './features/auth/auth.route';
@@ -27,6 +28,7 @@ import './features/image/image.listener';
 import './features/preset/preset.worker';
 
 import { env } from './core/env';
+import { openApiSpec } from './core/swagger';
 import imageRoutes from './features/image/image.route';
 
 dotenv.config();
@@ -50,6 +52,11 @@ app.use(express.json({ limit: '10mb' }));
 app.get('/api/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
+
+app.get('/api/docs/openapi.json', (_req, res) => {
+  res.status(200).json(openApiSpec);
+});
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/state', stateRoutes);
