@@ -47,6 +47,7 @@ CRITICAL INSTRUCTIONS:
       },
     },
     required: ['keywordSets'],
+    additionalProperties: false,
   };
 
   const response = await fetch(env.LLM_API_URL, {

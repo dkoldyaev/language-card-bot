@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { jobsCreate, jobsGet } = vi.hoisted(() => ({ jobsCreate: vi.fn(), jobsGet: vi.fn() }));
+const { chatComplete, jobsCreate, jobsGet } = vi.hoisted(() => ({
+  chatComplete: vi.fn(),
+  jobsCreate: vi.fn(),
+  jobsGet: vi.fn(),
+}));
 
 vi.mock('@mistralai/mistralai', () => ({
   // biome-ignore lint/complexity/useArrowFunction: the SDK class is called with `new`
   Mistral: vi.fn().mockImplementation(function () {
-    return { batch: { jobs: { create: jobsCreate, get: jobsGet } } };
+    return {
+      chat: { complete: chatComplete },
+      batch: { jobs: { create: jobsCreate, get: jobsGet } },
+    };
   }),
 }));
 
@@ -23,10 +30,56 @@ describe('MistralProvider batch', () => {
     vi.clearAllMocks();
   });
 
-  it('submits inline chat completion requests in JSON mode', async () => {
+  it('uses strict json_schema in chat.complete when jsonFormat is a JSON Schema object', async () => {
+    chatComplete.mockResolvedValue({
+      choices: [{ finishReason: 'stop', message: { content: '{"words":["apple"]}' } }],
+    });
+
+    const result = await new MistralProvider().generate({
+      prompt: 'List words',
+      model: 'mistral-small-latest',
+      jsonFormat: {
+        type: 'object',
+        properties: { words: { type: 'array', items: { type: 'string' } } },
+        required: ['words'],
+      },
+    });
+
+    expect(result).toEqual({ words: ['apple'] });
+    expect(chatComplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'mistral-small-latest',
+        responseFormat: {
+          type: 'json_schema',
+          jsonSchema: {
+            name: 'structured_response',
+            strict: true,
+            schemaDefinition: {
+              type: 'object',
+              properties: { words: { type: 'array', items: { type: 'string' } } },
+              required: ['words'],
+              additionalProperties: false,
+            },
+          },
+        },
+      })
+    );
+  });
+
+  it('submits inline chat completion requests with strict json_schema for schemas and json_object for text descriptions', async () => {
     jobsCreate.mockResolvedValue({ id: 'job-1' });
 
-    const id = await new MistralProvider().createBatch('mistral-small-latest', [{ prompt: 'p', jsonFormat: 'x' }]);
+    const id = await new MistralProvider().createBatch('mistral-small-latest', [
+      {
+        prompt: 'schema prompt',
+        jsonFormat: {
+          type: 'object',
+          properties: { words: { type: 'array', items: { type: 'string' } } },
+          required: ['words'],
+        },
+      },
+      { prompt: 'text prompt', jsonFormat: 'x' },
+    ]);
 
     expect(id).toBe('job-1|mistral-small-latest');
     expect(jobsCreate).toHaveBeenCalledWith(
@@ -34,7 +87,28 @@ describe('MistralProvider batch', () => {
         model: 'mistral-small-latest',
         endpoint: '/v1/chat/completions',
         requests: [
-          expect.objectContaining({ customId: '0', body: expect.objectContaining({ response_format: { type: 'json_object' } }) }),
+          expect.objectContaining({
+            customId: '0',
+            body: expect.objectContaining({
+              response_format: {
+                type: 'json_schema',
+                json_schema: {
+                  name: 'structured_response',
+                  strict: true,
+                  schema: {
+                    type: 'object',
+                    properties: { words: { type: 'array', items: { type: 'string' } } },
+                    required: ['words'],
+                    additionalProperties: false,
+                  },
+                },
+              },
+            }),
+          }),
+          expect.objectContaining({
+            customId: '1',
+            body: expect.objectContaining({ response_format: { type: 'json_object' } }),
+          }),
         ],
       })
     );

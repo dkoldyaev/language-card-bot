@@ -1,4 +1,5 @@
 import { Mistral } from '@mistralai/mistralai';
+import type { ResponseFormat } from '@mistralai/mistralai/models/components';
 import { z } from 'zod';
 import { env } from '../core/env';
 import {
@@ -11,6 +12,7 @@ import {
   type ModelInfo,
   OutputTruncatedError,
   parseJsonContent,
+  toStrictJsonSchema,
 } from '../core/ILLMProvider';
 
 function chatMessages(prompt: string, jsonFormat: GenerateOptions['jsonFormat']) {
@@ -19,6 +21,36 @@ function chatMessages(prompt: string, jsonFormat: GenerateOptions['jsonFormat'])
     { role: 'system' as const, content: systemPrompt },
     { role: 'user' as const, content: prompt },
   ];
+}
+
+function buildSdkResponseFormat(jsonFormat: GenerateOptions['jsonFormat']): ResponseFormat {
+  const strictSchema = toStrictJsonSchema(jsonFormat);
+  if (strictSchema) {
+    return {
+      type: 'json_schema',
+      jsonSchema: {
+        name: 'structured_response',
+        strict: true,
+        schemaDefinition: strictSchema,
+      },
+    };
+  }
+  return { type: 'json_object' };
+}
+
+function buildBatchRawResponseFormat(jsonFormat: GenerateOptions['jsonFormat']): Record<string, unknown> {
+  const strictSchema = toStrictJsonSchema(jsonFormat);
+  if (strictSchema) {
+    return {
+      type: 'json_schema',
+      json_schema: {
+        name: 'structured_response',
+        strict: true,
+        schema: strictSchema,
+      },
+    };
+  }
+  return { type: 'json_object' };
 }
 
 /** One line of a Mistral batch output: a chat completion response for one request. */
@@ -71,7 +103,7 @@ export class MistralProvider implements ILLMProvider {
     const response = await this.client.chat.complete({
       model: options.model,
       messages: chatMessages(options.prompt, options.jsonFormat),
-      responseFormat: { type: 'json_object' },
+      responseFormat: buildSdkResponseFormat(options.jsonFormat),
     });
 
     const choice = response.choices?.[0];
@@ -98,7 +130,7 @@ export class MistralProvider implements ILLMProvider {
         customId: String(index),
         body: {
           messages: chatMessages(request.prompt, request.jsonFormat),
-          response_format: { type: 'json_object' },
+          response_format: buildBatchRawResponseFormat(request.jsonFormat),
         },
       })),
     });

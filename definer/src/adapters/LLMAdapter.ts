@@ -83,6 +83,7 @@ ${itemsFormat}`;
         },
       },
       required: ['text', 'partOfSpeech', 'tags', 'levels'],
+      additionalProperties: false,
     };
 
     const jsonFormat = {
@@ -107,12 +108,14 @@ ${itemsFormat}`;
                 description: 'Definitions for this word/phrase',
               },
             },
-            required: ['index', 'definitions'],
+            required: ['index', 'word', 'definitions'],
+            additionalProperties: false,
           },
           description: 'List of words with their definitions in the exact order requested',
         },
       },
       required: ['words'],
+      additionalProperties: false,
     };
 
     const response = await fetch(this.llmServiceUrl, {

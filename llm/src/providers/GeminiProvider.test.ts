@@ -30,13 +30,17 @@ describe('GeminiProvider', () => {
     vi.clearAllMocks();
   });
 
-  it('sends the flex service tier and the exact model, and parses JSON', async () => {
+  it('sends the flex service tier, strict responseJsonSchema, and the exact model, and parses JSON', async () => {
     generateContent.mockResolvedValue({ candidates: [{ finishReason: 'STOP' }], text: '{"words":["apple"]}' });
 
     const result = await new GeminiProvider().generate({
       prompt: 'Words',
       model: 'gemini-3.1-flash-lite',
-      jsonFormat: { type: 'object' },
+      jsonFormat: {
+        type: 'object',
+        properties: { words: { type: 'array', items: { type: 'string' } } },
+        required: ['words'],
+      },
       serviceTier: 'flex',
     });
 
@@ -44,7 +48,16 @@ describe('GeminiProvider', () => {
     expect(generateContent).toHaveBeenCalledWith(
       expect.objectContaining({
         model: 'gemini-3.1-flash-lite',
-        config: expect.objectContaining({ serviceTier: 'flex', responseMimeType: 'application/json' }),
+        config: expect.objectContaining({
+          serviceTier: 'flex',
+          responseMimeType: 'application/json',
+          responseJsonSchema: {
+            type: 'object',
+            properties: { words: { type: 'array', items: { type: 'string' } } },
+            required: ['words'],
+            additionalProperties: false,
+          },
+        }),
       })
     );
   });
@@ -72,17 +85,30 @@ describe('GeminiProvider', () => {
     expect(getModel).toHaveBeenCalledWith({ model: 'gemini-3.1-flash-lite' });
   });
 
-  it('submits a batch with JSON output and reads results in request order', async () => {
+  it('submits a batch with strict responseJsonSchema (when schema given) and reads results in request order', async () => {
     createBatch.mockResolvedValue({ name: 'batches/123' });
     const provider = new GeminiProvider();
+    const schema = {
+      type: 'object',
+      properties: { n: { type: 'number' } },
+      required: ['n'],
+    };
     const id = await provider.createBatch('gemini-3.1-flash-lite', [
-      { prompt: 'one', jsonFormat: 'x' },
+      { prompt: 'one', jsonFormat: schema },
       { prompt: 'two', jsonFormat: 'x' },
     ]);
 
     expect(createBatch.mock.calls[0][0]).toMatchObject({
       model: 'gemini-3.1-flash-lite',
-      src: [{ config: { responseMimeType: 'application/json' } }, { config: { responseMimeType: 'application/json' } }],
+      src: [
+        {
+          config: {
+            responseMimeType: 'application/json',
+            responseJsonSchema: { ...schema, additionalProperties: false },
+          },
+        },
+        { config: { responseMimeType: 'application/json' } },
+      ],
     });
 
     getBatch.mockResolvedValueOnce({ state: 'JOB_STATE_RUNNING' });

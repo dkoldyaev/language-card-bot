@@ -1394,11 +1394,55 @@ describe('Preset Generator Service', () => {
       expect(prompts[0]).toContain('exactly 8 common unique words');
       expect(prompts[0]).toContain('Give exactly 2 definition(s)');
       expect(schemas[0]).toMatchObject({
-        properties: { words: { items: { properties: { definitions: { minItems: 2, maxItems: 2 } } } } },
+        additionalProperties: false,
+        properties: { words: { items: { properties: { definitions: { maxItems: 2 } } } } },
       });
+      const defsSchema = (
+        schemas[0] as { properties: { words: { items: { properties: { definitions: Record<string, unknown> } } } } }
+      ).properties.words.items.properties.definitions;
+      expect(defsSchema.minItems).toBeUndefined();
       const body = prismaMock.preset.create.mock.calls[0][0].data.body as Array<{ definitions: unknown[] }>;
       expect(body).toHaveLength(8);
       expect(body.every((item) => item.definitions.length === 2)).toBe(true);
+    });
+
+    it('keeps valid words that return fewer definitions than the prompt minimum instead of dropping them', async () => {
+      global.fetch = vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 65536 }) };
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              words: [
+                {
+                  word: 'accommodation',
+                  definitions: [
+                    { text: 'A place where someone can live or stay', translations: { ru: 'Место проживания' } },
+                    { text: 'A convenient arrangement or settlement', translations: { ru: 'Удобная договорённость' } },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      });
+      prismaMock.preset.create.mockResolvedValue({
+        id: 51, title: 't', description: null, forLanguage: 'en', type: 'word-definition', body: [],
+        createdAt: new Date(), updatedAt: new Date(),
+      } as Preset);
+
+      await generatePreset({
+        language: 'en',
+        wordsCount: 1,
+        translationLanguages: ['ru'],
+        singleRequest: true,
+        definitions: { min: 5, max: 20 },
+      });
+
+      const body = prismaMock.preset.create.mock.calls[0][0].data.body as Array<{ word: string; definitions: unknown[] }>;
+      expect(body).toHaveLength(1);
+      expect(body[0].word).toBe('accommodation');
+      expect(body[0].definitions).toHaveLength(2);
     });
   });
 
@@ -1492,26 +1536,27 @@ describe('Preset Generator Service', () => {
       return JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
     };
 
-    it('asks for an exact count in the prompt and the schema, without an empty-array way out', async () => {
+    it('asks for an exact count in the prompt and caps maxItems in the schema (leaving minItems out of schema)', async () => {
       const body = await filterCall({ min: 10, max: 10 });
 
       expect(body.prompt).toContain('Every word MUST get exactly 10 definition(s)');
       expect(body.prompt).toContain('write additional definitions yourself');
       expect(body.prompt).not.toContain('empty array');
+      expect(body.jsonFormat.additionalProperties).toBe(false);
       expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
-        minItems: 10,
         maxItems: 10,
       });
+      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
     });
 
-    it('passes min and max to the prompt and the schema', async () => {
+    it('passes min and max to the prompt and only maxItems to the schema', async () => {
       const body = await filterCall({ min: 2, max: 5 });
 
       expect(body.prompt).toContain('between 2 and 5 definition(s)');
       expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
-        minItems: 2,
         maxItems: 5,
       });
+      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
     });
   });
 });

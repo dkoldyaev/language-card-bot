@@ -341,17 +341,19 @@ export function planDictionaryRequests(options: {
   return { tokensPerWord, outputTokenLimit, wordsPerRequest };
 }
 
-/** The definitions count as JSON schema bounds of a definitions array: exact count → minItems = maxItems. */
-function definitionsCountSchema(count: DefinitionsCount | undefined): { minItems?: number; maxItems?: number } {
+/**
+ * Only the upper bound (`maxItems`) is placed into the JSON Schema.
+ * `minItems` is intentionally kept at the prompt level only so that words naturally having fewer
+ * distinct senses do not break strict structured-output validation or cause valid words to be dropped.
+ */
+function definitionsCountSchema(count: DefinitionsCount | undefined): { maxItems?: number } {
   return {
-    ...(count?.min !== undefined ? { minItems: count.min } : {}),
     ...(count?.max !== undefined ? { maxItems: count.max } : {}),
   };
 }
 
-/** Drops a word below the minimum (null) and trims it down to the maximum. */
-function applyDefinitionsCount<T>(definitions: T[], count: DefinitionsCount | undefined): T[] | null {
-  if (count?.min !== undefined && definitions.length < count.min) return null;
+/** Trims a word's definitions down to the maximum (non-empty definitions are kept even if below the prompt's target minimum). */
+function applyDefinitionsCount<T>(definitions: T[], count: DefinitionsCount | undefined): T[] {
   return count?.max !== undefined ? definitions.slice(0, count.max) : definitions;
 }
 
@@ -547,6 +549,7 @@ export async function fetchWordsFromLLM(options: {
       },
     },
     required: ['words'],
+    additionalProperties: false,
   };
 
   const data = await callLlmGenerate(prompt, jsonFormat, llm);
@@ -665,10 +668,12 @@ async function filterDefinitionsChunkWithLLM(
             },
           },
           required: ['word', 'filteredDefinitions'],
+          additionalProperties: false,
         },
       },
     },
     required: ['results'],
+    additionalProperties: false,
   };
 
   const data = await callLlmGenerate(prompt, jsonFormat, llm);
@@ -795,6 +800,7 @@ export function buildDictionaryRequest(options: DictionaryRequestOptions): LlmRe
     type: 'object',
     properties: Object.fromEntries(targetLanguages.map((lang) => [lang, { type: 'string' }])),
     required: targetLanguages,
+    additionalProperties: false,
   };
 
   const jsonFormat = {
@@ -819,14 +825,17 @@ export function buildDictionaryRequest(options: DictionaryRequestOptions): LlmRe
                   translations: translationsSchema,
                 },
                 required: ['text', 'translations'],
+                additionalProperties: false,
               },
             },
           },
           required: ['word', 'definitions'],
+          additionalProperties: false,
         },
       },
     },
     required: ['words'],
+    additionalProperties: false,
   };
 
   return { prompt, jsonFormat };
@@ -839,7 +848,6 @@ export function parseDictionaryEntries(
   discard: (message: string) => void
 ): PresetWordItem[] {
   const { targetLanguages, definitions: definitionsCount } = options;
-  const countText = describeDefinitionsCount(definitionsCount);
   const rawWords = isRecord(data) && Array.isArray(data.words) ? data.words : [];
   const entrySchema = WordDefinitionPresetBodySchema.element;
 
@@ -876,10 +884,6 @@ export function parseDictionaryEntries(
       continue;
     }
     const counted = applyDefinitionsCount(definitions, definitionsCount);
-    if (!counted) {
-      discard(`Only ${definitions.length} usable definition(s) for "${word}", fewer than ${countText}. Discarding.`);
-      continue;
-    }
     result.push({ word, definitions: counted });
   }
 
@@ -1428,12 +1432,6 @@ async function defineAndFilterWords(options: {
       continue;
     }
     const counted = applyDefinitionsCount(filteredDefinitions, definitions);
-    if (!counted) {
-      log(
-        `[${levelLabel}] Only ${filteredDefinitions.length} definition(s) left for "${word}", fewer than ${describeDefinitionsCount(definitions)}. Discarding.`
-      );
-      continue;
-    }
     result.push({ word, definitions: counted.map((text) => ({ text, translations: {} })) });
   }
   return result;

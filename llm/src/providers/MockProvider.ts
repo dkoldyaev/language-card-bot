@@ -42,7 +42,10 @@ interface SingleRequestDictionarySchemaInfo {
  * Inspects `jsonFormat` to detect single-request preset dictionary generation:
  * `{ properties: { words: { items: { properties: { word, definitions: { items: { properties: { text, translations } } } } } } } }`
  */
-function inspectDictionaryFormat(jsonFormat: GenerateOptions['jsonFormat']): SingleRequestDictionarySchemaInfo {
+function inspectDictionaryFormat(
+  jsonFormat: GenerateOptions['jsonFormat'],
+  prompt: string
+): SingleRequestDictionarySchemaInfo {
   let parsed: unknown = jsonFormat;
   if (typeof jsonFormat === 'string') {
     try {
@@ -68,7 +71,16 @@ function inspectDictionaryFormat(jsonFormat: GenerateOptions['jsonFormat']): Sin
     return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
   }
 
-  const rawMin = typeof defsSchema.minItems === 'number' && defsSchema.minItems >= 1 ? defsSchema.minItems : undefined;
+  let promptMin: number | undefined;
+  const betweenMatch = prompt.match(/between\s+(\d+)\s+and\s+(\d+)\s+definition/i);
+  const exactOrAtLeastMatch = prompt.match(/(?:exactly|at least)\s+(\d+)\s+definition/i);
+  if (betweenMatch) {
+    promptMin = parseInt(betweenMatch[1], 10);
+  } else if (exactOrAtLeastMatch) {
+    promptMin = parseInt(exactOrAtLeastMatch[1], 10);
+  }
+
+  const rawMin = typeof defsSchema.minItems === 'number' && defsSchema.minItems >= 1 ? defsSchema.minItems : promptMin;
   const rawMax = typeof defsSchema.maxItems === 'number' && defsSchema.maxItems >= 1 ? defsSchema.maxItems : undefined;
   const minDefinitions = rawMin ?? 1;
   const maxDefinitions = rawMax ?? Math.max(minDefinitions, 2);
@@ -199,7 +211,7 @@ export class MockProvider implements ILLMProvider {
     }
 
     // Single-request / Batch API dictionary schema (words with masked definitions and translations map)
-    const dictInfo = inspectDictionaryFormat(options.jsonFormat);
+    const dictInfo = inspectDictionaryFormat(options.jsonFormat, options.prompt);
     if (dictInfo.isDictionaryFormat) {
       const words = selectUniqueMockWords(options.prompt, batchExcluded);
       const definitionsPerWord = Math.min(dictInfo.maxDefinitions, Math.max(dictInfo.minDefinitions, 1));

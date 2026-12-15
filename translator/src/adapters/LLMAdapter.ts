@@ -43,6 +43,7 @@ export class LLMAdapter implements ITranslator {
         },
       },
       required: ['translations'],
+      additionalProperties: false,
     };
 
     const response = await fetch(this.llmServiceUrl, {

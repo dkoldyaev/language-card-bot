@@ -371,6 +371,7 @@ describe('Image Feature Service', () => {
           },
         },
         required: ['keywordSets'],
+        additionalProperties: false,
       });
       expect(capturedBody.prompt).toContain(russianDefinition);
       expect(keywords).toEqual([['apple', 'fruit']]);

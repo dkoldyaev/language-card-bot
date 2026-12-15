@@ -199,15 +199,18 @@ For each word by 1-based index (wordIndex), provide definitionsByIndex array wit
                         description: 'Applicable CEFR proficiency levels, e.g. ["A1", "A2"] or ["B1"]',
                       },
                     },
-                    required: ['definitionIndex', 'levels'],
+                    required: ['definitionIndex', 'tags', 'levels'],
+                    additionalProperties: false,
                   },
                 },
               },
               required: ['wordIndex', 'definitionsByIndex'],
+              additionalProperties: false,
             },
           },
         },
         required: ['words'],
+        additionalProperties: false,
       };
 
       const llmResponse = await fetch(this.llmServiceUrl, {

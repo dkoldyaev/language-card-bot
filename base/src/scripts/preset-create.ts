@@ -77,10 +77,10 @@ Generation mode:
                                 the model's output token limit; needs --definitions-count or
                                 --definitions-max-count to size them.
 
-Definitions per word (words that end up with fewer than the minimum are discarded):
-  --definitions-count <n>       Exactly n definitions per word.
-  --definitions-min-count <n>   At least n definitions per word.
-  --definitions-max-count <n>   At most n definitions per word.
+Definitions per word (minimum is asked for in the prompt; words with >= 1 valid definition are kept):
+  --definitions-count <n>       Target n definitions per word (caps at most n in schema).
+  --definitions-min-count <n>   Ask in prompt for at least n definitions per word.
+  --definitions-max-count <n>   At most n definitions per word (enforced in schema and trimmed).
                                 --definitions-count cannot be combined with min/max.
 
 Cost:

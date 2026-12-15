@@ -16,6 +16,7 @@ import {
   type ModelInfo,
   OutputTruncatedError,
   parseJsonContent,
+  toStrictJsonSchema,
 } from '../core/ILLMProvider';
 
 const RUNNING_STATES = new Set<JobState | undefined>([
@@ -64,11 +65,13 @@ export class GeminiProvider implements ILLMProvider {
   }
 
   async generate(options: GenerateOptions): Promise<unknown> {
+    const strictSchema = toStrictJsonSchema(options.jsonFormat);
     const response = await this.ai.models.generateContent({
       model: options.model,
       contents: promptWithFormat(options.prompt, options.jsonFormat),
       config: {
         responseMimeType: 'application/json',
+        ...(strictSchema ? { responseJsonSchema: strictSchema } : {}),
         serviceTier: options.serviceTier === 'flex' ? ServiceTier.FLEX : ServiceTier.STANDARD,
       },
     });
@@ -84,10 +87,16 @@ export class GeminiProvider implements ILLMProvider {
   }
 
   async createBatch(model: string, requests: BatchRequestInput[]): Promise<string> {
-    const src: InlinedRequest[] = requests.map((request) => ({
-      contents: [{ role: 'user', parts: [{ text: promptWithFormat(request.prompt, request.jsonFormat) }] }],
-      config: { responseMimeType: 'application/json' },
-    }));
+    const src: InlinedRequest[] = requests.map((request) => {
+      const strictSchema = toStrictJsonSchema(request.jsonFormat);
+      return {
+        contents: [{ role: 'user', parts: [{ text: promptWithFormat(request.prompt, request.jsonFormat) }] }],
+        config: {
+          responseMimeType: 'application/json',
+          ...(strictSchema ? { responseJsonSchema: strictSchema } : {}),
+        },
+      };
+    });
     const job = await this.ai.batches.create({ model, src, config: { displayName: `preset-${Date.now()}` } });
     if (!job.name) {
       throw new Error('Gemini API created a batch job without a name.');
