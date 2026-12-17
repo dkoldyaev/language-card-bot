@@ -42,10 +42,16 @@ Options:
   --skip-presets           Skip creating presets after deployment
   --presets-only           Only run preset creation in container (skips stack deploy)
   --preset-async, --async  Enqueue preset creation tasks asynchronously via BullMQ instead of synchronous generation
-  --preset-language <lang> Language(s) for presets (default: en,es,fr,de,ru,it,pt,zh,ja,tr,uk)
+  --preset-language <lang> Language(s) for presets (default: en,es,fr,de,ru,it,pt,tr,uk)
   --preset-level <level>   Level(s) for presets (default: A0,A1,A2,B1,B2,C1,C2)
   --preset-theme <theme>   Theme(s) for presets (default: IT,travel,common,food,work,shopping,education,health)
   --preset-word-count <n>  Target number of words per preset (default: 10)
+  --preset-batch           Generate presets via the provider Batch API (preset-create --single-request --batch);
+                           needs --preset-definitions-max-count
+  --preset-definitions-min-count <n>
+                           At least n definitions per word (preset-create --definitions-min-count)
+  --preset-definitions-max-count <n>
+                           At most n definitions per word (preset-create --definitions-max-count)
   --admin-email <email>    Email of admin user to create or promote to ADMIN
   --admin-name <name>      Optional display name for the admin user
   --admin-only             Only run admin user creation in container (skips deploy and presets)
@@ -83,7 +89,7 @@ const customDomain = getArgValue('--domain') !== null ? getArgValue('--domain') 
 const rawPresetLanguage =
   getArgValue('--preset-language') !== null ? getArgValue('--preset-language') : getArgValue('--language');
 const presetLanguage =
-  rawPresetLanguage !== null ? rawPresetLanguage : 'en,es,fr,de,ru,it,pt,zh,ja,tr,uk';
+  rawPresetLanguage !== null ? rawPresetLanguage : 'en,es,fr,de,ru,it,pt,tr,uk';
 
 const rawPresetLevel =
   getArgValue('--preset-level') !== null ? getArgValue('--preset-level') : getArgValue('--level');
@@ -99,6 +105,14 @@ const rawPresetWordCount =
   getArgValue('--preset-word-count') !== null ? getArgValue('--preset-word-count') : getArgValue('--word-count');
 const presetWordCount =
   rawPresetWordCount !== null ? rawPresetWordCount : '10';
+
+const presetBatch = args.includes('--preset-batch');
+const presetDefinitionsMin = getArgValue('--preset-definitions-min-count');
+const presetDefinitionsMax = getArgValue('--preset-definitions-max-count');
+if (presetBatch && presetDefinitionsMax === null) {
+  console.error('Error: --preset-batch needs --preset-definitions-max-count <n>.');
+  process.exit(1);
+}
 
 const cliAdminEmail = getArgValue('--admin-email');
 const cliAdminName = getArgValue('--admin-name');
@@ -123,6 +137,8 @@ const positionalArgs = args.filter((a) => {
       '--theme',
       '--preset-word-count',
       '--word-count',
+      '--preset-definitions-min-count',
+      '--preset-definitions-max-count',
       '--admin-email',
       '--admin-name',
     ].includes(args[prevIdx])
@@ -852,14 +868,18 @@ async function main() {
   } else {
     const container = await getAppContainer();
     const asyncFlag = presetAsync ? ' --async' : '';
-    const presetCmd = `cd /app && node run-script.js preset-create --language ${presetLanguage} --level ${presetLevel} --theme ${presetTheme} --word-count ${presetWordCount}${asyncFlag}`;
+    const definitionsFlag =
+      (presetDefinitionsMin !== null ? ` --definitions-min-count ${presetDefinitionsMin}` : '') +
+      (presetDefinitionsMax !== null ? ` --definitions-max-count ${presetDefinitionsMax}` : '');
+    const batchFlag = presetBatch ? ' --single-request --batch' : '';
+    const presetCmd = `cd /app && node run-script.js preset-create --language ${presetLanguage} --level ${presetLevel} --theme ${presetTheme} --word-count ${presetWordCount}${definitionsFlag}${batchFlag}${asyncFlag}`;
     console.log(`\n\x1b[34m⚙️  Executing preset creation in app container:\x1b[0m`);
     console.log(`  ${presetCmd}\n`);
 
     await execInContainer({
       containerId: container.containerId,
       command: presetCmd,
-      timeoutMs: presetAsync ? 60 * 1000 : 10 * 60 * 1000,
+      timeoutMs: presetAsync || presetBatch ? 60 * 1000 : 10 * 60 * 1000,
     });
 
     console.log('\n\x1b[32m✅ Presets created successfully!\x1b[0m');
