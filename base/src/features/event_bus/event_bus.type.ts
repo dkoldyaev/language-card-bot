@@ -82,6 +82,19 @@ export interface DictionaryAddDefinitionsReceivedEvent extends BaseMercureEvent 
   words: DictionaryAddDefinitionsWordItem[];
 }
 
+export interface DictionaryAddDefinitionsFailedItem {
+  wordId: number;
+  word: string;
+  /** NOT_FOUND: the definer knows no meaning (often a typo); FAILED: it kept failing. */
+  status: 'NOT_FOUND' | 'FAILED';
+}
+
+/** The definitions of these words could not be written; the learner can fix or retry them. */
+export interface DictionaryAddDefinitionsFailedEvent extends BaseMercureEvent {
+  type: 'dictionary_add_definitions_failed';
+  words: DictionaryAddDefinitionsFailedItem[];
+}
+
 export interface DefinitionTranslationItem {
   id: number;
   translation: string;
@@ -155,6 +168,7 @@ export type MercureEvent =
   | DictionaryAddDuplicateEvent
   | DictionaryAddProcessingEvent
   | DictionaryAddDefinitionsReceivedEvent
+  | DictionaryAddDefinitionsFailedEvent
   | DefinitionTranslateLoadedEvent
   | QuizCardMercureEvent
   | QuizVariantsMercureEvent

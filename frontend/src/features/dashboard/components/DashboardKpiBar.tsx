@@ -6,6 +6,7 @@ import { alpha, Box } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import { colorTokens, StatCard, spacingTokens } from '../../../shared/ui';
 import type { DashboardStats } from '../../../store/useStore';
+import { DAILY_CARDS_TARGET } from '../dailyGoal';
 
 interface DashboardKpiBarProps {
   stats: DashboardStats;
@@ -13,8 +14,7 @@ interface DashboardKpiBarProps {
 
 export default function DashboardKpiBar({ stats }: DashboardKpiBarProps) {
   const { t } = useTranslation();
-  const DAILY_TARGET = 15;
-  const todayProgress = Math.min(100, Math.round((stats.todayCount / DAILY_TARGET) * 100));
+  const todayProgress = Math.min(100, Math.round((stats.todayCount / DAILY_CARDS_TARGET) * 100));
 
   const items = [
     {
@@ -47,9 +47,9 @@ export default function DashboardKpiBar({ stats }: DashboardKpiBarProps) {
       iconBg: alpha(colorTokens.learningStatus.mastered.color, 0.12),
       title: t('dashboard.todayGoal'),
       value:
-        stats.todayCount >= DAILY_TARGET
+        stats.todayCount >= DAILY_CARDS_TARGET
           ? t('dashboard.todayDone')
-          : t('dashboard.todayCards', { count: stats.todayCount, target: DAILY_TARGET }),
+          : t('dashboard.todayCards', { count: stats.todayCount, target: DAILY_CARDS_TARGET }),
       progress: todayProgress,
       progressColor: colorTokens.learningStatus.mastered.color,
       dataTestId: 'kpi-today-goal',

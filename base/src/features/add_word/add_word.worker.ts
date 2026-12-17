@@ -8,10 +8,11 @@ import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
 import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type {
+  DictionaryAddDefinitionsFailedEvent,
   DictionaryAddDefinitionsReceivedEvent
 } from '../event_bus/event_bus.type';
 import { enqueueFetchImages } from '../image/image.queue';
-import { enqueueFetchTranslations } from './add_word.queue';
+import { DICTIONARY_JOB_ATTEMPTS, enqueueFetchTranslations } from './add_word.queue';
 
 interface DefinerWorkerResponse {
   definitions: Array<string | { text: string }>;
@@ -39,7 +40,7 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
 
     const word = await prisma.word.findUnique({
       where: { id: wordId },
-      include: { dictionary: true }
+      include: { dictionary: true, definitions: { select: { id: true, text: true }, orderBy: { id: 'asc' } } }
     });
 
     if (!word?.dictionary) {
@@ -48,40 +49,15 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
     }
 
     const { targetLanguage, baseLanguage } = word.dictionary;
+    const createdDefinitions = word.definitions.length > 0
+      // A retry after a later step failed: the definitions are already saved.
+      ? word.definitions
+      : await fetchAndSaveDefinitions(wordId, wordText, targetLanguage);
 
-    // 2. Fetch definitions from definer
-    const definerRes = await fetch(DEFINER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        language: targetLanguage,
-        text: wordText,
-        definerApp: env.DEFINER_APP_TYPE
-      })
-    });
-
-    if (!definerRes.ok) {
-      throw new Error(`Definer API error: ${await definerRes.text()}`);
-    }
-
-    const definerData = (await definerRes.json()) as DefinerWorkerResponse;
-    const definitions = definerData.definitions;
-
-    if (!definitions || definitions.length === 0) {
+    if (createdDefinitions.length === 0) {
+      await publishDefinitionsFailed(username, [{ wordId, word: wordText, status: 'NOT_FOUND' }]);
       return;
     }
-
-    // Save definitions
-    const createdDefinitions = await prisma.definition.createManyAndReturn({
-      data: definitions.map((def: string | { text: string }) => ({
-        text: typeof def === 'string' ? def : def.text,
-        wordId: wordId,
-      })),
-      select: {
-        id: true,
-        text: true,
-      },
-    });
 
     await invalidateDashboardCache(userId, word.dictionary.id);
 
@@ -124,9 +100,16 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
   } else if (job.name === 'fetchTranslations' || job.name === 'fetchTranslation') {
     const { definitions, definitionId, definitionText, userId, username, wordId, sourceLanguage, targetLanguage } = job.data;
 
-    const defsToTranslate: { id: number; text: string }[] = Array.isArray(definitions)
+    const requested: { id: number; text: string }[] = Array.isArray(definitions)
       ? definitions
       : (definitionId && definitionText ? [{ id: definitionId, text: definitionText }] : []);
+
+    // The learner may have deleted the word or definition since the job was queued: translating
+    // it would only fail on the missing row, and every retry would fail the same way.
+    const stillThere = new Set(
+      (await prisma.definition.findMany({ where: { id: { in: requested.map((d) => d.id) } }, select: { id: true } })).map((d) => d.id),
+    );
+    const defsToTranslate = requested.filter((d) => stillThere.has(d.id));
 
     if (defsToTranslate.length === 0) {
       return;
@@ -204,6 +187,64 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
   }
 }, { connection: workerConnection });
 
-dictionaryWorker.on('failed', (job, err) => {
+/**
+ * Asks the definer for the meanings of a word and saves them, marking the word READY, or
+ * NOT_FOUND when the definer knows none. A definer error throws, so the job is tried again.
+ */
+async function fetchAndSaveDefinitions(wordId: number, wordText: string, language: string) {
+  const definerRes = await fetch(DEFINER_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      language,
+      text: wordText,
+      definerApp: env.DEFINER_APP_TYPE
+    })
+  });
+
+  if (!definerRes.ok) {
+    throw new Error(`Definer API error: ${await definerRes.text()}`);
+  }
+
+  const { definitions } = (await definerRes.json()) as DefinerWorkerResponse;
+
+  if (definitions.length === 0) {
+    await prisma.word.updateMany({ where: { id: wordId }, data: { definitionsStatus: 'NOT_FOUND' } });
+    return [];
+  }
+
+  const [saved] = await prisma.$transaction([
+    prisma.definition.createManyAndReturn({
+      data: definitions.map((def) => ({
+        text: typeof def === 'string' ? def : def.text,
+        wordId,
+      })),
+      select: { id: true, text: true },
+    }),
+    prisma.word.update({ where: { id: wordId }, data: { definitionsStatus: 'READY' } }),
+  ]);
+  return saved;
+}
+
+async function publishDefinitionsFailed(username: string, words: DictionaryAddDefinitionsFailedEvent['words']) {
+  const event: DictionaryAddDefinitionsFailedEvent = { version: 'v1', type: 'dictionary_add_definitions_failed', words };
+  await publishEvent(username, event);
+}
+
+dictionaryWorker.on('failed', async (job, err) => {
   console.error(`Job ${job?.id} of type ${job?.name} failed with error ${err.message}`);
+  // Out of attempts: tell the learner, who would otherwise wait for these cards forever.
+  if (job?.name !== 'fetchDefinitions' || job.attemptsMade < DICTIONARY_JOB_ATTEMPTS) return;
+  const { wordId, wordText, username } = job.data;
+  try {
+    const marked = await prisma.word.updateMany({
+      where: { id: wordId, definitionsStatus: 'PENDING' },
+      data: { definitionsStatus: 'FAILED' },
+    });
+    if (marked.count > 0) {
+      await publishDefinitionsFailed(username, [{ wordId, word: wordText, status: 'FAILED' }]);
+    }
+  } catch (error) {
+    console.error(`Could not mark the definitions of word ${wordId} as failed:`, error);
+  }
 });

@@ -56,9 +56,11 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
 
     if (missingWordTexts.length > 0) {
       const createdWords = await prisma.word.createManyAndReturn({
+        // Every preset word comes with definitions, which are saved below.
         data: missingWordTexts.map((text) => ({
           dictionaryId,
           text,
+          definitionsStatus: 'READY' as const,
         })),
         select: {
           id: true,
@@ -179,6 +181,12 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
       });
 
       definitionsCount += createdDefs.length;
+
+      // A word of the learner's that had no definitions (not found, or failed) has some now.
+      await prisma.word.updateMany({
+        where: { id: { in: [...new Set(createdDefs.map((d) => d.wordId))] }, definitionsStatus: { not: 'READY' } },
+        data: { definitionsStatus: 'READY' },
+      });
 
       // Link newly created definitions to preset
       await prisma.preset.update({

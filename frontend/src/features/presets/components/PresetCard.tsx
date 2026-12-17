@@ -41,6 +41,8 @@ interface PresetCardProps {
   isAlreadyInDictionary?: boolean;
   /** Показывать admin-кнопки */
   adminActions?: React.ReactNode;
+  /** Скрыть язык и тип набора — когда язык уже выбран, а тип ничего не говорит новичку */
+  hideMeta?: boolean;
 }
 
 function getWords(body: PresetItem['body']): WordDefinitionPresetItem[] {
@@ -56,6 +58,7 @@ export default function PresetCard({
   onAddToCurrentDictionary,
   isAlreadyInDictionary,
   adminActions,
+  hideMeta,
 }: PresetCardProps) {
   const { t } = useTranslation();
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -152,26 +155,28 @@ export default function PresetCard({
       >
         <Box>
           {/* Header row: lang chip + type */}
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              mb: 1.25,
-            }}
-          >
-            <AppChip variant="lang" label={getLangLabel(langCode)} />
-            <Chip
-              label={preset.type}
-              size="small"
-              variant="outlined"
+          {!hideMeta && (
+            <Box
               sx={{
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                borderRadius: `${radiusTokens.sm}px`,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                mb: 1.25,
               }}
-            />
-          </Box>
+            >
+              <AppChip variant="lang" label={getLangLabel(langCode)} />
+              <Chip
+                label={preset.type}
+                size="small"
+                variant="outlined"
+                sx={{
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  borderRadius: `${radiusTokens.sm}px`,
+                }}
+              />
+            </Box>
+          )}
 
           {/* Title */}
           <Typography

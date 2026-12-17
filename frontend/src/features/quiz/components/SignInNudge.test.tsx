@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import useStore from '../../../store/useStore';
-import SignInNudge, { SIGN_IN_NUDGE_AFTER_ANSWERS } from './SignInNudge';
+import SignInNudge from './SignInNudge';
 
 function renderNudge() {
   render(
@@ -16,9 +16,9 @@ function renderNudge() {
   );
 }
 
-const answer = (times: number) =>
+const answer = (result: 'SUCCESS' | 'CLOSE_MATCH' | 'INCORRECT', times = 1) =>
   act(() => {
-    for (let i = 0; i < times; i++) useStore.getState().recordQuizAnswer();
+    for (let i = 0; i < times; i++) useStore.getState().recordQuizAnswer(result);
   });
 
 describe('SignInNudge', () => {
@@ -27,17 +27,18 @@ describe('SignInNudge', () => {
     useStore.setState({ profile: { id: 1, username: 'anonymous-1', isAnonymous: true } });
   });
 
-  it('appears only after enough answers', () => {
+  it('appears with the first correct answer, not before', () => {
     renderNudge();
-    answer(SIGN_IN_NUDGE_AFTER_ANSWERS - 1);
+    answer('INCORRECT', 3);
+    answer('CLOSE_MATCH');
     expect(screen.queryByTestId('sign-in-nudge')).not.toBeInTheDocument();
 
-    answer(1);
-    expect(screen.getByTestId('sign-in-nudge')).toHaveTextContent(`${SIGN_IN_NUDGE_AFTER_ANSWERS} answers already`);
+    answer('SUCCESS');
+    expect(screen.getByTestId('sign-in-nudge')).toHaveTextContent('Sign in to keep');
   });
 
   it('leads to the sign-in page of the same locale', async () => {
-    answer(SIGN_IN_NUDGE_AFTER_ANSWERS);
+    answer('SUCCESS');
     renderNudge();
 
     await userEvent.setup().click(screen.getByRole('link', { name: 'Sign in' }));
@@ -46,11 +47,11 @@ describe('SignInNudge', () => {
   });
 
   it('stays away once dismissed', async () => {
-    answer(SIGN_IN_NUDGE_AFTER_ANSWERS);
+    answer('SUCCESS');
     renderNudge();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }));
-    answer(5);
+    answer('SUCCESS', 5);
 
     expect(screen.queryByTestId('sign-in-nudge')).not.toBeInTheDocument();
     expect(useStore.getState().signInNudgeDismissed).toBe(true);
@@ -58,7 +59,7 @@ describe('SignInNudge', () => {
 
   it('is never shown to a signed-in user', () => {
     useStore.setState({ profile: { id: 1, username: 'ann', isAnonymous: false } });
-    answer(SIGN_IN_NUDGE_AFTER_ANSWERS * 2);
+    answer('SUCCESS', 3);
     renderNudge();
 
     expect(screen.queryByTestId('sign-in-nudge')).not.toBeInTheDocument();

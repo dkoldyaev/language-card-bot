@@ -1,8 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { configure, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../shared/api/client';
 import useStore, { type DictionaryItem } from '../store/useStore';
 import App from './App';
+
+// Every page here is a lazy chunk; its first load can take longer than the default 1 s under a
+// busy test run, which made these tests fail now and then.
+configure({ asyncUtilTimeout: 5000 });
 
 describe('App Routing', () => {
   beforeEach(() => {

@@ -24,6 +24,11 @@ export interface AddWordBatchResponse {
   limitedCount: number;
 }
 
+export const RetryDefinitionsSchema = z.object({
+  wordIds: z.array(z.number().int().positive()).min(1),
+});
+export type RetryDefinitionsRequest = z.infer<typeof RetryDefinitionsSchema>;
+
 export const WORD_QUOTA_EXCEEDED = 'WORD_QUOTA_EXCEEDED';
 
 export interface WordQuotaExceededResponse {

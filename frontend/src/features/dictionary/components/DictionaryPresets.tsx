@@ -13,12 +13,11 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { isAxiosError } from 'axios';
 import { useMemo, useState } from 'react';
-import apiClient from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
 import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import PresetCard from '../../presets/components/PresetCard';
+import { useApplyPreset } from '../../presets/hooks/useApplyPreset';
 import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../../presets/types';
 
 interface DictionaryPresetsProps {
@@ -30,9 +29,7 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
   const { t } = useTranslation();
   const theme = useTheme();
 
-  const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [applyingId, setApplyingId] = useState<number | null>(null);
+  const { apply: handleApply, applyingId, error, setError, successMessage, setSuccessMessage } = useApplyPreset(dictionary, onPresetApplied);
 
   const [selectedLevel, setSelectedLevel] = useState<string>('all');
   const [selectedTag, setSelectedTag] = useState<string>('all');
@@ -93,42 +90,6 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
       return true;
     });
   }, [presets, selectedLevel, selectedTag]);
-
-  const handleApply = async (preset: PresetItem) => {
-    if (!dictionary) return;
-
-    setApplyingId(preset.id);
-    setError(null);
-    setSuccessMessage(null);
-
-    try {
-      const res = await apiClient.post('/preset/apply_preset', {
-        presetId: preset.id,
-        dictionaryId: dictionary.id,
-      });
-
-      const wordsCount = res.data.wordsCount ?? (Array.isArray(preset.body) ? preset.body.length : 0);
-      const defsCount = res.data.definitionsCount ?? 0;
-      setSuccessMessage(
-        t('presets.addedSuccess', {
-          title: preset.title,
-          name: dictionary.name,
-          words: wordsCount,
-          defs: defsCount,
-        })
-      );
-
-      if (onPresetApplied) {
-        onPresetApplied(preset);
-      }
-    } catch (err: unknown) {
-      console.error('Failed to apply preset:', err);
-      const message = isAxiosError<{ error?: string }>(err) ? err.response?.data?.error : undefined;
-      setError(message || t('presets.failedApply'));
-    } finally {
-      setApplyingId(null);
-    }
-  };
 
   if (!dictionary) return null;
 

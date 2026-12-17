@@ -7,9 +7,17 @@ import { env } from '../core/env';
 import { deleteAbandonedAnonymousUsers } from '../features/auth/anonymous_cleanup.service';
 import { setUserFeature } from '../features/user_features/user_features.service';
 import { prisma } from '../prisma';
-import { clearDatabase } from './helpers';
+import { clearDatabase, stubDefinerAndTranslator } from './helpers';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function waitFor(condition: () => Promise<boolean>) {
+  const deadline = Date.now() + 5000;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error('Condition not met within 5000 ms');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 async function startAnonymousSession() {
   const res = await request(app).post('/api/v1/auth/anonymous');
@@ -45,6 +53,33 @@ describe('Anonymous accounts E2E', () => {
     expect(me.body.user).toMatchObject({ id: user.id, isAnonymous: true });
     const stored = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(Date.now() - stored.lastSeenAt.getTime()).toBeLessThan(60_000);
+  });
+
+  it('a guest who used up the day\'s words can still ask again for definitions that failed', async () => {
+    const stub = stubDefinerAndTranslator();
+    try {
+      const { token } = await startAnonymousSession();
+      const dictionary = (await createDictionary(token)).body.dictionary;
+      const limit = Number.parseInt(env.GUEST_AI_DAILY_LIMIT, 10);
+      const words = Array.from({ length: limit }, (_, i) => `retry-word-${i}`);
+      stub.unknownWords.add(words[0]);
+      await request(app).post('/api/v1/add_word/batch').set('Authorization', `Bearer ${token}`).send({ words, dictionaryId: dictionary.id });
+      const statusOf = async () => (await prisma.word.findFirstOrThrow({ where: { dictionaryId: dictionary.id, text: words[0] } })).definitionsStatus;
+      await waitFor(async () => (await statusOf()) === 'NOT_FOUND');
+      const quota = async () => (await request(app).get('/api/v1/settings/word-quota').set('Authorization', `Bearer ${token}`)).body;
+      expect(await quota()).toEqual({ quota: { limit, remaining: 0 } });
+
+      stub.unknownWords.delete(words[0]);
+      const word = await prisma.word.findFirstOrThrow({ where: { dictionaryId: dictionary.id, text: words[0] } });
+      const res = await request(app).post('/api/v1/add_word/retry').set('Authorization', `Bearer ${token}`).send({ wordIds: [word.id] });
+
+      expect(res.status).toBe(200);
+      await waitFor(async () => (await statusOf()) === 'READY');
+      expect(await prisma.definition.count({ where: { wordId: word.id } })).toBe(2);
+      expect(await quota()).toEqual({ quota: { limit, remaining: 0 } });
+    } finally {
+      stub.restore();
+    }
   });
 
   it('answers 401 to a refresh for a user that no longer exists', async () => {

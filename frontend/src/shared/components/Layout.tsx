@@ -231,6 +231,10 @@ export default function Layout() {
                 borderRadius: `${radiusTokens.lg}px`,
                 mb: spacingTokens.section_header_gap * 1.5,
                 alignItems: 'center',
+                // On a phone the button moves under the text instead of squeezing it into a column.
+                flexWrap: 'wrap',
+                '& .MuiAlert-message': { flex: '1 1 220px' },
+                '& .MuiAlert-action': { ml: 'auto', mr: 0, pl: { xs: 0, sm: 2 } },
                 backgroundColor: (th) => th.palette.mode === 'dark' ? alpha(th.palette.info.main, 0.15) : '#EBF5FF',
               }}
             >

@@ -67,12 +67,21 @@ export interface UnnormalizedDefinition {
   presets?: PresetBadge[];
 }
 
+/**
+ * Where a word's definitions stand (set by the server): PENDING while they are being written;
+ * NOT_FOUND (no meaning known, often a typo) and FAILED (the definer kept failing) can be retried.
+ * Words kept only in an old browser store predate it and have none.
+ */
+export type DefinitionsStatus = 'PENDING' | 'READY' | 'NOT_FOUND' | 'FAILED';
+
+export const isRetryableStatus = (status: DefinitionsStatus | undefined) => status === 'NOT_FOUND' || status === 'FAILED';
+
 export interface DictionaryWord {
   id: number;
   text: string;
   definitions: DictionaryDefinition[];
   presets?: PresetBadge[];
-  isProcessing?: boolean;
+  definitionsStatus?: DefinitionsStatus;
 }
 
 export interface UnnormalizedWord {
@@ -80,7 +89,7 @@ export interface UnnormalizedWord {
   text: string;
   definitions: UnnormalizedDefinition[];
   presets?: PresetBadge[];
-  isProcessing?: boolean;
+  definitionsStatus?: DefinitionsStatus;
 }
 
 export interface AppSyncState {
@@ -203,6 +212,7 @@ interface AppState {
   setDictionary: (dictionary: DictionaryWord[], dictId?: number, options?: { updateActiveId?: boolean }) => void;
   addDictionaryWord: (word: DictionaryWord, dictId?: number) => void;
   addDictionaryWords: (words: DictionaryWord[], dictId?: number) => void;
+  setWordsDefinitionsStatus: (items: { wordId: number; status: DefinitionsStatus }[]) => void;
   removeDictionaryWord: (wordId: number) => void;
   setDictionaryDefinitions: (wordId: number, definitions: DefinitionInput[], wordText?: string) => void;
   setDictionaryDefinitionsBatch: (items: { wordId: number; word: string; definitions: DefinitionInput[] }[]) => void;
@@ -218,14 +228,19 @@ interface AppState {
   setQuizVariants: (variants: string[] | null) => void;
   setDefinitionImagesBatch: (items: Array<{ id: number; images: QuizCardImageItem[] }>) => void;
   hasSeenOnboarding: boolean;
-  /** Quiz answers given in this session; drives the suggestion to sign in. */
+  /** Quiz answers given in this browser; a beginner (few answers) gets more help on the cards. */
   /** The dictionary list has been fetched from the server in this page load (the cached one may be stale). */
   dictionariesLoaded: boolean;
   setDictionariesLoaded: (loaded: boolean) => void;
   quizAnswerCount: number;
-  recordQuizAnswer: () => void;
+  /** Correct answers given in this browser; the first one is the moment to suggest signing in. */
+  quizSuccessCount: number;
+  recordQuizAnswer: (result: QuizEvaluationData['result']) => void;
   signInNudgeDismissed: boolean;
   dismissSignInNudge: () => void;
+  /** The short explanation of how a card is answered, shown until the first answer. */
+  quizIntroDismissed: boolean;
+  dismissQuizIntro: () => void;
   presets: PresetItem[];
   setPresets: (presets: PresetItem[]) => void;
   reset: () => void;
@@ -254,14 +269,16 @@ const initialState = {
   hasSeenOnboarding: false,
   hasCompletedGuestOnboarding: false,
   quizAnswerCount: 0,
+  quizSuccessCount: 0,
   signInNudgeDismissed: false,
+  quizIntroDismissed: false,
   dictionariesLoaded: false,
 };
 
 export const normalizeWordDefinitions = (word: UnnormalizedWord | DictionaryWord, baseLang?: string): DictionaryWord => {
   return {
     ...word,
-    isProcessing: word.isProcessing,
+    definitionsStatus: word.definitionsStatus,
     definitions: (word.definitions || []).map((def) => {
       let text: string | UnnormalizedDefinitionText = def.text;
       let translation: DictionaryTranslation | string | null | undefined = def.translation;
@@ -295,8 +312,12 @@ const useStore = create<AppState>()(
     (set) => ({
       ...initialState,
       setDictionariesLoaded: (dictionariesLoaded) => set({ dictionariesLoaded }),
-      recordQuizAnswer: () => set((state) => ({ quizAnswerCount: state.quizAnswerCount + 1 })),
+      recordQuizAnswer: (result) => set((state) => ({
+        quizAnswerCount: state.quizAnswerCount + 1,
+        quizSuccessCount: state.quizSuccessCount + (result === 'SUCCESS' ? 1 : 0),
+      })),
       dismissSignInNudge: () => set({ signInNudgeDismissed: true }),
+      dismissQuizIntro: () => set({ quizIntroDismissed: true }),
       setThemeMode: (themeMode) => set({ themeMode }),
       toggleThemeMode: () => set((state) => {
         let currentMode = state.themeMode;
@@ -410,8 +431,22 @@ const useStore = create<AppState>()(
         const existingIds = new Set(state.dictionary.map(w => w.id));
         const existingTexts = new Set(state.dictionary.map(w => w.text.toLowerCase()));
         const newWords = normalized.filter(w => !existingIds.has(w.id) && !existingTexts.has(w.text.toLowerCase()));
-        if (newWords.length === 0) return state;
-        return { dictionary: [...newWords, ...state.dictionary] };
+        // A word asked for again (a retry) is already listed: it only changes status.
+        const statusById = new Map(normalized.map((w) => [w.id, w.definitionsStatus]));
+        const dictionary = state.dictionary.map((w) => {
+          const status = statusById.get(w.id);
+          return status && status !== w.definitionsStatus ? { ...w, definitionsStatus: status } : w;
+        });
+        return { dictionary: [...newWords, ...dictionary] };
+      }),
+      setWordsDefinitionsStatus: (items) => set((state) => {
+        const statusById = new Map(items.map((item) => [item.wordId, item.status]));
+        return {
+          dictionary: state.dictionary.map((w) => {
+            const status = statusById.get(w.id);
+            return status ? { ...w, definitionsStatus: status } : w;
+          }),
+        };
       }),
       removeDictionaryWord: (wordId) => set((state) => {
         const shouldResetQuiz = state.quizCard?.wordId === wordId;
@@ -488,7 +523,7 @@ const useStore = create<AppState>()(
               presets: d.presets ?? [],
             })),
             presets: [],
-            isProcessing: false,
+            definitionsStatus: 'READY' as const,
           }));
 
         const updatedDictionary = state.dictionary.map((word) => {
@@ -521,7 +556,7 @@ const useStore = create<AppState>()(
           return {
             ...word,
             definitions: mergedDefs,
-            isProcessing: false,
+            definitionsStatus: 'READY' as const,
           };
         });
 

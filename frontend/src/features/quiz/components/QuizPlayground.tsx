@@ -26,7 +26,12 @@ import {
   spacingTokens,
 } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
+import QuizDailyProgress from './QuizDailyProgress';
+import QuizIntro from './QuizIntro';
 import SignInNudge from './SignInNudge';
+
+/** Answers after which a learner is no longer a beginner and translations wait for a click. */
+export const BEGINNER_ANSWERS = 20;
 
 const handleTranslateDefinition = async () => {
   try {
@@ -75,6 +80,7 @@ export default function QuizPlayground() {
   const quizEvaluation = useStore((state) => state.quizEvaluation);
   const quizTranslation = useStore((state) => state.quizTranslation);
   const quizVariants = useStore((state) => state.quizVariants);
+  const isBeginner = useStore((state) => state.quizAnswerCount < BEGINNER_ANSWERS);
 
   const resultInfo = {
     SUCCESS: { label: t('quiz.successFeedback'), color: colorTokens.learningStatus.mastered.color, background: colorTokens.learningStatus.mastered.lightBg },
@@ -98,8 +104,8 @@ export default function QuizPlayground() {
       trackEvent('Card Answered');
       const dictionaryId = useStore.getState().activeDictionaryId;
       const res = await apiClient.post('/quiz/answer', { suggestion, dictionaryId });
-      useStore.getState().recordQuizAnswer();
       if (res.data?.evaluation) {
+        useStore.getState().recordQuizAnswer(res.data.evaluation.result);
         useStore.getState().setQuizEvaluation({
           result: res.data.evaluation.result,
           suggestion: res.data.evaluation.suggestion,
@@ -130,6 +136,8 @@ export default function QuizPlayground() {
   if (!quizCard) return null;
 
   const result = quizEvaluation ? resultInfo[quizEvaluation.result] : null;
+  // A definition in the language being learnt is hard at first: beginners see its translation.
+  const shownTranslation = quizTranslation ?? (isBeginner ? quizCard.definition.translation : null);
 
   return (
     <Box className="animate-fade-in" sx={{ width: '100%' }}>
@@ -153,6 +161,9 @@ export default function QuizPlayground() {
           {t('quiz.nextCardBtn')}
         </AppButton>
       </Box>
+
+      <QuizDailyProgress />
+      <QuizIntro />
 
       <AppCard
         className="animate-scale-in"
@@ -248,9 +259,10 @@ export default function QuizPlayground() {
           </Box>
         )}
 
-        {quizTranslation && (
+        {shownTranslation && (
           <Typography
             variant="body1"
+            data-testid="quiz-translation"
             sx={{
               mt: 2,
               color: 'success.dark',
@@ -259,7 +271,7 @@ export default function QuizPlayground() {
               fontWeight: 600,
             }}
           >
-            {t('quiz.translationPrefix', { text: quizTranslation })}
+            {t('quiz.translationPrefix', { text: shownTranslation })}
           </Typography>
         )}
       </AppCard>
@@ -412,7 +424,7 @@ export default function QuizPlayground() {
             variant="outline"
             size="small"
             onClick={handleTranslateDefinition}
-            disabled={Boolean(quizTranslation)}
+            disabled={Boolean(shownTranslation)}
             startIcon={<TranslateRoundedIcon />}
           >
             {t('quiz.translateDefBtn')}
@@ -454,8 +466,8 @@ export default function QuizPlayground() {
                     const dictionaryId = useStore.getState().activeDictionaryId;
                     apiClient.post('/quiz/answer', { suggestion: variant, dictionaryId })
                       .then((res) => {
-                        useStore.getState().recordQuizAnswer();
                         if (res.data?.evaluation) {
+                          useStore.getState().recordQuizAnswer(res.data.evaluation.result);
                           useStore.getState().setQuizEvaluation({
                             result: res.data.evaluation.result,
                             suggestion: res.data.evaluation.suggestion,

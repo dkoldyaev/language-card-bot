@@ -1,9 +1,11 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import apiClient from '../../../shared/api/client';
 import { I18nProvider } from '../../../shared/i18n/I18nContext';
 import useStore from '../../../store/useStore';
+import type { PresetItem } from '../../presets/types';
 import Dashboard from './DashboardPage';
 
 vi.mock('../../../shared/api/client');
@@ -60,7 +62,10 @@ describe('DashboardPage', () => {
 
     renderDashboard();
 
-    expect(screen.getByRole('heading', { name: 'Add your first words' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Which language are you learning?' })).toBeInTheDocument();
+    // No ready sets for this language: the visitor's own words are the way in.
+    expect(screen.queryByTestId('starter-presets')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add your own words' })).toBeInTheDocument();
     expect(screen.getByTestId('first-words-targetLanguage')).toHaveValue('en');
     expect(screen.getByTestId('first-words-baseLanguage')).toHaveValue('ru');
     expect(screen.getByTestId('first-words-input')).toBeInTheDocument();
@@ -70,6 +75,81 @@ describe('DashboardPage', () => {
     await waitFor(() => {
       expect(mockedApiClient.get).toHaveBeenCalledWith('/dashboard/stats', expect.anything());
     });
+  });
+
+  it('offers the ready sets for the language being learnt first, then the visitor\'s own words', async () => {
+    const preset = (id: number, title: string, forLanguage: string): PresetItem => ({
+      id,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      title,
+      for_language: forLanguage,
+      type: 'word-definition',
+      body: [{ word: 'apple', definitions: ['a fruit'] }],
+    });
+    act(() => {
+      useStore.setState({
+        dictionary: [],
+        dictionaries: [{ id: 1, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 0, isActive: true }],
+        activeDictionaryId: 1,
+        presets: [preset(1, 'Everyday English', 'en'), preset(2, 'Spanish basics', 'es'), { ...preset(3, 'Empty pack', 'en'), body: [] }],
+      });
+    });
+    mockedApiClient.post.mockResolvedValue({ data: { wordsCount: 1, definitionsCount: 1 } });
+
+    renderDashboard();
+
+    const starter = screen.getByTestId('starter-presets');
+    expect(starter).toHaveTextContent('Everyday English');
+    expect(starter).not.toHaveTextContent('Spanish basics');
+    expect(starter).not.toHaveTextContent('Empty pack');
+    expect(screen.getByRole('heading', { name: 'Or add your own words' })).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /Add to Dictionary/i }));
+    expect(mockedApiClient.post).toHaveBeenCalledWith('/preset/apply_preset', { presetId: 1, dictionaryId: 1 });
+  });
+
+  it('tells the learner when none of their words got a card, and asks for them again', async () => {
+    act(() => {
+      useStore.setState({
+        dictionary: [
+          { id: 1, text: 'aple', definitions: [], definitionsStatus: 'NOT_FOUND' },
+          { id: 2, text: 'pear', definitions: [], definitionsStatus: 'FAILED' },
+        ],
+        dictionaries: [{ id: 1, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 2, isActive: true }],
+        activeDictionaryId: 1,
+      });
+    });
+    mockedApiClient.post.mockResolvedValue({ data: { retriedCount: 2 } });
+
+    renderDashboard();
+
+    expect(screen.queryByTestId('dashboard-start-quiz')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cards-problem-notice')).toHaveTextContent('aple, pear');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(mockedApiClient.post).toHaveBeenCalledWith('/add_word/retry', { wordIds: [1, 2] });
+    // Asked again, the words are being prepared: back to waiting for the cards.
+    expect(screen.getByTestId('dashboard-start-quiz')).toHaveTextContent('Preparing your cards…');
+  });
+
+  it('keeps waiting while some words are still being prepared', () => {
+    act(() => {
+      useStore.setState({
+        dictionary: [
+          { id: 1, text: 'aple', definitions: [], definitionsStatus: 'NOT_FOUND' },
+          { id: 2, text: 'pear', definitions: [], definitionsStatus: 'PENDING' },
+        ],
+        dictionaries: [{ id: 1, name: 'English', targetLanguage: 'en', baseLanguage: 'ru', wordCount: 2, isActive: true }],
+        activeDictionaryId: 1,
+      });
+    });
+
+    renderDashboard();
+
+    expect(screen.getByTestId('dashboard-start-quiz')).toHaveTextContent('Preparing your cards…');
+    expect(screen.queryByTestId('cards-problem-notice')).not.toBeInTheDocument();
   });
 
   it('says the cards are being prepared while added words have no definitions yet', async () => {

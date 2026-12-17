@@ -39,6 +39,15 @@ enum UserFeature {
   CARD_IMAGES
 }
 
+/// Where the definitions of a word stand: still being written, written, or not written because
+/// the definer knew no meaning (NOT_FOUND) or kept failing (FAILED). The last two can be retried.
+enum DefinitionsStatus {
+  PENDING
+  READY
+  NOT_FOUND
+  FAILED
+}
+
 /// Per-user opt-in features. A missing row means the feature is off.
 model UserFeatureFlag {
   userId    Int
@@ -112,6 +121,7 @@ model Word {
   dictionaryId Int
   dictionary   Dictionary @relation(fields: [dictionaryId], references: [id], onDelete: Cascade)
   createdAt    DateTime   @default(now())
+  definitionsStatus DefinitionsStatus @default(PENDING)
 
   definitions  Definition[]
   userStates   UserState[]

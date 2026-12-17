@@ -23,6 +23,7 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import StatusChip from '../../../shared/components/StatusChip';
+import WordDefinitionsProblem from '../../../shared/components/WordDefinitionsProblem';
 import { useTranslation } from '../../../shared/i18n';
 import { trackEvent } from '../../../shared/lib/analytics';
 import {
@@ -333,7 +334,8 @@ export default function WordList({ loading }: { loading: boolean }) {
                     )}
 
                     <Box sx={{ flexGrow: 1 }} />
-                    <StatusChip word={word.text} isProcessing={word.isProcessing} />
+                    <StatusChip word={word.text} isProcessing={word.definitionsStatus === 'PENDING'} />
+                    <WordDefinitionsProblem word={word} variant="summary" />
                     <Chip
                       label={t('dictionary.definitionCount', { count: word.definitions.length })}
                       size="small"
@@ -360,6 +362,7 @@ export default function WordList({ loading }: { loading: boolean }) {
                   </Box>
                 </AccordionSummary>
                 <AccordionDetails sx={{ pt: 0, px: 2.5, pb: 2.5 }}>
+                  <WordDefinitionsProblem word={word} variant="details" />
                   {word.definitions.map((def, idx) => (
                     <Box key={def.id} sx={{ mb: idx !== word.definitions.length - 1 ? 2 : 0 }}>
                       {editingDefId === def.id ? (

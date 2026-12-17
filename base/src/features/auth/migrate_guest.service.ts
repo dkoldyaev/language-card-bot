@@ -50,6 +50,8 @@ export async function migrateGuestData(userId: number, payload: MigrateGuestRequ
         data: {
           text,
           dictionaryId: dictionary.id,
+          // A browser-only word without definitions never had any requested: offer a retry.
+          definitionsStatus: word.definitions.length > 0 ? 'READY' : 'FAILED',
           definitions: {
             create: word.definitions.map((definition) => ({
               text: definition.text.trim(),

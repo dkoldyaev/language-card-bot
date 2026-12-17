@@ -3,6 +3,7 @@ import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import { alpha, Box, Typography } from '@mui/material';
 import { useState } from 'react';
 import AddWordsFeedbackAlert from '../../../shared/components/AddWordsFeedbackAlert';
+import WordQuotaHint from '../../../shared/components/WordQuotaHint';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
 import { parseWordLines, useAddWords } from '../../../shared/hooks/useAddWords';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
@@ -19,7 +20,7 @@ export default function AddWordForm({ dictionaryId }: AddWordFormProps = {}) {
   const activeDictionaryId = useActiveDictionaryId();
   const targetDictId = dictionaryId ?? activeDictionaryId;
   const targetDict = useStore((state) => state.dictionaries.find((d) => d.id === targetDictId));
-  const { addWords, submitting, feedback, clearFeedback } = useAddWords(targetDictId);
+  const { addWords, submitting, feedback, clearFeedback, quota } = useAddWords(targetDictId);
 
   const handleSubmitWords = async () => {
     const words = parseWordLines(wordsText);
@@ -61,6 +62,7 @@ export default function AddWordForm({ dictionaryId }: AddWordFormProps = {}) {
       </Box>
 
       <AddWordsFeedbackAlert feedback={feedback} onClose={clearFeedback} />
+      <WordQuotaHint quota={quota} />
 
       <AppTextField
         label={t('dictionary.wordsToAddLabel')}

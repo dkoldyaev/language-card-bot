@@ -15,6 +15,7 @@ vi.mock('../image/image.queue', () => ({
   enqueueFetchImages: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./add_word.queue', () => ({
+  DICTIONARY_JOB_ATTEMPTS: 3,
   enqueueFetchTranslations: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -35,7 +36,9 @@ describe('dictionaryWorker - add_word job handling', () => {
         targetLanguage: 'en',
         baseLanguage: 'ru',
       },
+      definitions: [],
     } as never);
+    prismaMock.$transaction.mockImplementation((async (operations: Promise<unknown>[]) => Promise.all(operations)) as never);
 
     // Mock definer fetch API
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({

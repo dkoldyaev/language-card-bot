@@ -11,6 +11,7 @@ export const SUPPORTED_LANGUAGES = [
   'zh',
   'ja',
   'tr',
+  'uk',
 ] as const;
 
 export const LanguageCodeSchema = z.enum(SUPPORTED_LANGUAGES);

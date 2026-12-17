@@ -45,10 +45,17 @@ export function useMercure() {
           onmessage(event) {
             try {
               const data = JSON.parse(event.data);
-              if (data.type === 'dictionary_add_duplicate' || 
-                  data.type === 'dictionary_add_processing' || 
+              if (data.type === 'dictionary_add_duplicate' ||
+                  data.type === 'dictionary_add_processing' ||
+                  data.type === 'dictionary_add_definitions_failed' ||
                   data.type === 'dictionary_add_definitions_received') {
-                if (data.type === 'dictionary_add_processing') {
+                if (data.type === 'dictionary_add_definitions_failed') {
+                  if (Array.isArray(data.words)) {
+                    useStore.getState().setWordsDefinitionsStatus(
+                      data.words.map((item: { wordId: number; status: 'NOT_FOUND' | 'FAILED' }) => ({ wordId: item.wordId, status: item.status })),
+                    );
+                  }
+                } else if (data.type === 'dictionary_add_processing') {
                   if (Array.isArray(data.words)) {
                     useStore.getState().addDictionaryWords(
                       data.words.map((item: { wordId: number; word: string; presets?: { id: number; title: string }[] }) => ({
@@ -56,7 +63,7 @@ export function useMercure() {
                         text: item.word,
                         definitions: [],
                         presets: item.presets || [],
-                        isProcessing: true,
+                        definitionsStatus: 'PENDING' as const,
                       })),
                       dictIdRef.current || undefined,
                     );

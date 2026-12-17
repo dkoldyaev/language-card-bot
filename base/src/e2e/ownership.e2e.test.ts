@@ -84,6 +84,8 @@ describe('Ownership E2E', () => {
     ['add words in a batch', () => request(app).post('/api/v1/add_word/batch').send({ words: ['banana'], dictionaryId: owner.dictionary.id })],
     ['apply a preset', () => request(app).post('/api/v1/preset/apply_preset').send({ presetId, dictionaryId: owner.dictionary.id })],
     ['apply a preset by its address', () => request(app).post(`/api/v1/preset/${presetId}/apply`).send({ dictionaryId: owner.dictionary.id })],
+    ['ask again for the definitions of a word', () => request(app).post('/api/v1/add_word/retry').send({ wordIds: [wordId] })],
+    ['ask again for definitions, hiding a word among their own', () => request(app).post('/api/v1/add_word/retry').send({ wordIds: [intruderWordId, wordId] })],
     ['delete a word', () => request(app).delete(`/api/v1/word_delete/${wordId}`)],
     ['bulk-delete words', () => request(app).post('/api/v1/word_delete/bulk').send({ wordIds: [wordId] })],
     // All or nothing: hiding a foreign id among one's own words must not delete either.

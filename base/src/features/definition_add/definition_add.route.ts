@@ -35,12 +35,16 @@ router.post('/', authMiddleware, async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Word not found' });
     }
 
-    const newDefinition = await prisma.definition.create({
-      data: {
-        wordId: word.id,
-        text: text
-      }
-    });
+    const [newDefinition] = await prisma.$transaction([
+      prisma.definition.create({
+        data: {
+          wordId: word.id,
+          text: text
+        }
+      }),
+      // A word the definer found no meaning for gets one from the learner.
+      prisma.word.update({ where: { id: word.id }, data: { definitionsStatus: 'READY' } }),
+    ]);
 
     await invalidateDashboardCache(userId, word.dictionaryId);
 

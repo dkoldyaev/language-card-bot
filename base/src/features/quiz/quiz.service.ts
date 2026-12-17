@@ -61,7 +61,8 @@ export async function generateQuizCard(userId: number, dictionaryId: number, exc
       id: word.id,
       text: word.text,
       dictionaryId: word.dictionaryId,
-      createdAt: word.createdAt
+      createdAt: word.createdAt,
+      definitionsStatus: word.definitionsStatus
     },
     definition: randomDef
   };

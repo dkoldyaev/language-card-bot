@@ -6,7 +6,19 @@ import type { LanguageCode } from '../../types/language';
 const redisUrl = env.REDIS_URL;
 export const queueConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
-export const dictionaryQueue = new Queue('dictionaryQueue', { connection: queueConnection });
+/**
+ * The definer and translator are remote services that fail now and then (rate limits, timeouts):
+ * a job is tried a few times, waiting 1 s, 2 s, ... in between, before it counts as failed.
+ */
+export const DICTIONARY_JOB_ATTEMPTS = 3;
+
+export const dictionaryQueue = new Queue('dictionaryQueue', {
+  connection: queueConnection,
+  defaultJobOptions: {
+    attempts: DICTIONARY_JOB_ATTEMPTS,
+    backoff: { type: 'exponential', delay: 1000 },
+  },
+});
 
 export interface FetchDefinitionsItem {
   userId: number;

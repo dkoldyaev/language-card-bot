@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import useStore from '../../store/useStore';
 import apiClient from '../api/client';
 import { useTranslation } from '../i18n/I18nContext';
 import { trackEvent } from '../lib/analytics';
@@ -17,6 +18,12 @@ export interface AddWordsFeedback {
   message: string;
   /** The free daily word limit stopped some words: signing in lifts it. */
   suggestSignIn: boolean;
+}
+
+/** Today's free words of an anonymous learner; registered learners have no limit. */
+export interface WordQuota {
+  limit: number;
+  remaining: number;
 }
 
 export type AddWordsOutcome =
@@ -39,6 +46,26 @@ export function useAddWords(dictionaryId: number | null) {
   const { t } = useTranslation();
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<AddWordsFeedback | null>(null);
+  const isAnonymous = useStore((state) => state.profile?.isAnonymous === true);
+  const [quota, setQuota] = useState<WordQuota | null>(null);
+
+  // Shown before the limit is hit, so it is never a surprise.
+  const refreshQuota = useCallback(async () => {
+    if (!isAnonymous) {
+      setQuota(null);
+      return;
+    }
+    try {
+      const response = await apiClient.get<{ quota: WordQuota | null }>('/settings/word-quota');
+      setQuota(response.data.quota);
+    } catch (error) {
+      console.error('Failed to load the word quota:', error);
+    }
+  }, [isAnonymous]);
+
+  useEffect(() => {
+    refreshQuota();
+  }, [refreshQuota]);
 
   const describe = useCallback(
     (words: string[], outcome: AddWordsOutcome): AddWordsFeedback => {
@@ -90,12 +117,13 @@ export function useAddWords(dictionaryId: number | null) {
         setSubmitting(false);
       }
       setFeedback(describe(words, outcome));
+      refreshQuota();
       return outcome;
     },
-    [describe, dictionaryId]
+    [describe, dictionaryId, refreshQuota]
   );
 
   const clearFeedback = useCallback(() => setFeedback(null), []);
 
-  return { addWords, submitting, feedback, clearFeedback };
+  return { addWords, submitting, feedback, clearFeedback, quota };
 }

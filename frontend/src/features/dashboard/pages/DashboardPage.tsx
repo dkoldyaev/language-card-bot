@@ -20,13 +20,12 @@ import {
   PageContainer,
   PageHeader,
   radiusTokens,
-  Section,
   spacingTokens,
 } from '../../../shared/ui';
-import useStore from '../../../store/useStore';
+import useStore, { isRetryableStatus } from '../../../store/useStore';
 import CreateDictionaryDialog from '../../dictionary/components/CreateDictionaryDialog';
-import DictionaryPresets from '../../dictionary/components/DictionaryPresets';
 import { fetchDashboardStats } from '../api/dashboard.api';
+import CardsProblemNotice from '../components/CardsProblemNotice';
 import DashboardKpiBar from '../components/DashboardKpiBar';
 import FirstWordsCard from '../components/FirstWordsCard';
 import NeedsAttentionWidget from '../components/NeedsAttentionWidget';
@@ -48,6 +47,8 @@ export default function Dashboard() {
   const totalWords = dictionary.length;
   const totalDefinitions = dictionary.reduce((sum, word) => sum + word.definitions.length, 0);
   const recentWords = dictionary.slice(-6).reverse();
+  const problemWords = dictionary.filter((word) => isRetryableStatus(word.definitionsStatus));
+  const wordsPending = dictionary.some((word) => word.definitionsStatus === 'PENDING');
 
   const targetDictId = activeDictionaryId ?? dictionaries[0]?.id;
   const activeDict = dictionaries.find((d) => d.id === targetDictId);
@@ -76,6 +77,8 @@ export default function Dashboard() {
   const hasQuizzes = (dashboardStats?.totalAttempts ?? 0) > 0;
   const isDeckEmpty = totalWords === 0;
   const hasCards = totalDefinitions > 0;
+  // Every word came back without definitions: nothing to practise until the learner acts.
+  const noCardsToMake = !hasCards && !wordsPending && problemWords.length > 0;
 
   const openDictionary = () => {
     if (targetDictId) {
@@ -107,13 +110,6 @@ export default function Dashboard() {
       {isDeckEmpty && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
           {activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={() => loadStats()} />}
-
-          {/* Starter Presets Section */}
-          {activeDict && (
-            <Section title={t('dashboard.starterPacksTitle')}>
-              <DictionaryPresets dictionary={activeDict} onPresetApplied={() => loadStats()} />
-            </Section>
-          )}
         </Box>
       )}
 
@@ -130,7 +126,7 @@ export default function Dashboard() {
           >
             <AppCard variant="hero" padding="spacious">
               <Typography variant="overline" sx={{ color: 'primary.main', fontWeight: 800 }}>
-                {t('dashboard.readyHeroTitle')}
+                {noCardsToMake ? t('dashboard.noCardsOverline') : t('dashboard.readyHeroTitle')}
               </Typography>
               <Typography
                 variant="h3"
@@ -143,27 +139,36 @@ export default function Dashboard() {
                   fontWeight: 800,
                 }}
               >
-                {t('dashboard.readyTitle')}
+                {noCardsToMake ? t('dashboard.noCardsTitle') : t('dashboard.readyTitle')}
               </Typography>
-              <Typography
-                variant="body1"
-                sx={{ color: 'text.secondary', maxWidth: 480, mb: spacingTokens.section_header_gap * 1.5 }}
-              >
-                {t('dashboard.readyHeroDesc', { count: totalWords })}
-              </Typography>
+              {!noCardsToMake && (
+                <Typography
+                  variant="body1"
+                  sx={{ color: 'text.secondary', maxWidth: 480, mb: spacingTokens.section_header_gap * 1.5 }}
+                >
+                  {t('dashboard.readyHeroDesc', { count: totalWords })}
+                </Typography>
+              )}
 
               {/* Cards need a definition first; it arrives a few seconds after a word is added. */}
-              <AppButton
-                variant="secondary"
-                size="large"
-                onClick={startQuiz}
-                disabled={!hasCards}
-                loading={!hasCards}
-                endIcon={<ArrowForwardRoundedIcon />}
-                data-testid="dashboard-start-quiz"
-              >
-                {hasCards ? t('dashboard.startQuizBtn') : t('firstWords.preparingCards')}
-              </AppButton>
+              {noCardsToMake ? (
+                <CardsProblemNotice words={problemWords} noCardsYet onOpenDictionary={openDictionary} />
+              ) : (
+                <AppButton
+                  variant="secondary"
+                  size="large"
+                  onClick={startQuiz}
+                  disabled={!hasCards}
+                  loading={!hasCards}
+                  endIcon={<ArrowForwardRoundedIcon />}
+                  data-testid="dashboard-start-quiz"
+                >
+                  {hasCards ? t('dashboard.startQuizBtn') : t('firstWords.preparingCards')}
+                </AppButton>
+              )}
+              {hasCards && problemWords.length > 0 && (
+                <CardsProblemNotice words={problemWords} noCardsYet={false} onOpenDictionary={openDictionary} />
+              )}
             </AppCard>
 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2 }}>
@@ -298,6 +303,10 @@ export default function Dashboard() {
               </Box>
             </Box>
           </AppCard>
+
+          {problemWords.length > 0 && (
+            <CardsProblemNotice words={problemWords} noCardsYet={false} onOpenDictionary={openDictionary} />
+          )}
 
           {/* Two-Column Cockpit Layout */}
           <Box

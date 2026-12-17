@@ -8,7 +8,13 @@ import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type { DictionaryAddDuplicateEvent } from '../event_bus/event_bus.type';
 import { releaseWordQuota, reserveWordQuota } from '../limits/quota.service';
-import { type AddWordRequest, AddWordSchema, WORD_QUOTA_EXCEEDED } from './add_word.type';
+import {
+  type AddWordRequest,
+  AddWordSchema,
+  type RetryDefinitionsRequest,
+  RetryDefinitionsSchema,
+  WORD_QUOTA_EXCEEDED,
+} from './add_word.type';
 
 const router = Router();
 
@@ -83,6 +89,49 @@ router.post('/', authMiddleware, validateRequest(AddWordSchema), async (req: Req
     });
   } catch (error) {
     console.error('Add word error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
+ * Asks again for the definitions of words that got none (the definer knew no meaning or kept
+ * failing). The words were counted against the daily limit when added, so this is free.
+ */
+router.post('/retry', authMiddleware, validateRequest(RetryDefinitionsSchema), async (req: Request<Record<string, never>, unknown, RetryDefinitionsRequest>, res: Response) => {
+  const { id: userId, username } = getAuthUser(req);
+  const requestedIds = [...new Set(req.body.wordIds)];
+
+  try {
+    const words = await prisma.word.findMany({
+      where: { id: { in: requestedIds }, dictionary: { userId } },
+      select: { id: true, text: true, dictionaryId: true, definitionsStatus: true },
+    });
+    if (words.length !== requestedIds.length) {
+      return res.status(404).json({ error: 'Word not found' });
+    }
+
+    const retryable = words.filter((word) => word.definitionsStatus === 'FAILED' || word.definitionsStatus === 'NOT_FOUND');
+    if (retryable.length > 0) {
+      await prisma.word.updateMany({
+        where: { id: { in: retryable.map((word) => word.id) } },
+        data: { definitionsStatus: 'PENDING' },
+      });
+    }
+
+    for (const dictionaryId of new Set(retryable.map((word) => word.dictionaryId))) {
+      appEvents.emit(Events.WORDS_LIST_ADDED, {
+        userId,
+        username,
+        dictionaryId,
+        words: retryable
+          .filter((word) => word.dictionaryId === dictionaryId)
+          .map((word) => ({ wordId: word.id, wordText: word.text })),
+      });
+    }
+
+    res.json({ message: 'Definitions requested again', retriedCount: retryable.length });
+  } catch (error) {
+    console.error('Retry definitions error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

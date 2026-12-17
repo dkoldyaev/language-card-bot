@@ -54,12 +54,21 @@ export const stubTranslation = (text: string, from: string, to: string) => `[${f
  */
 export function stubDefinerAndTranslator() {
   const originalFetch = global.fetch;
+  /** Words the definer answers with a server error, while they stay in this set. */
+  const brokenWords = new Set<string>();
+  /** Words the definer knows no meanings for. */
+  const unknownWords = new Set<string>();
+  /** Every word the definer was asked about, in order. */
+  const definerCalls: string[] = [];
   const spy = vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
     const url = input.toString();
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (url === env.DEFINER_API_URL) {
       const { text, language } = JSON.parse(String(init?.body));
+      definerCalls.push(text);
+      if (brokenWords.has(text)) return new Response('definer is down', { status: 500 });
+      if (unknownWords.has(text)) return json({ definitions: [] });
       return json({ definitions: stubDefinitions(text, language) });
     }
     if (url === env.TRANSLATOR_API_URL) {
@@ -68,7 +77,7 @@ export function stubDefinerAndTranslator() {
     }
     return originalFetch(input, init);
   });
-  return { restore: () => spy.mockRestore() };
+  return { restore: () => spy.mockRestore(), brokenWords, unknownWords, definerCalls };
 }
 
 export async function setupAdminUser(username: string): Promise<TestSetup> {
@@ -199,30 +208,32 @@ const MERCURE_POLL_INTERVAL_MS = 25;
 export async function waitForMercureMessage(
   messages: TMessage[],
   predicate: (message: TMessage) => boolean,
-  since = 0
+  since = 0,
+  timeoutMs = MERCURE_WAIT_TIMEOUT_MS
 ): Promise<TMessage> {
-  const deadline = Date.now() + MERCURE_WAIT_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const found = messages.slice(since).find(predicate);
     if (found) return found;
     await new Promise((resolve) => setTimeout(resolve, MERCURE_POLL_INTERVAL_MS));
   }
   const received = messages.slice(since).map((message) => message.type);
-  throw new Error(`No matching Mercure message within ${MERCURE_WAIT_TIMEOUT_MS} ms; received: ${JSON.stringify(received)}`);
+  throw new Error(`No matching Mercure message within ${timeoutMs} ms; received: ${JSON.stringify(received)}`);
 }
 
 /** Waits until at least `count` matching messages have arrived and returns all of them. */
 export async function waitForMercureMessages(
   messages: TMessage[],
   predicate: (message: TMessage) => boolean,
-  count: number
+  count: number,
+  timeoutMs = MERCURE_WAIT_TIMEOUT_MS
 ): Promise<TMessage[]> {
-  const deadline = Date.now() + MERCURE_WAIT_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const found = messages.filter(predicate);
     if (found.length >= count) return found;
     await new Promise((resolve) => setTimeout(resolve, MERCURE_POLL_INTERVAL_MS));
   }
   const received = messages.map((message) => message.type);
-  throw new Error(`Fewer than ${count} matching Mercure messages within ${MERCURE_WAIT_TIMEOUT_MS} ms; received: ${JSON.stringify(received)}`);
+  throw new Error(`Fewer than ${count} matching Mercure messages within ${timeoutMs} ms; received: ${JSON.stringify(received)}`);
 }

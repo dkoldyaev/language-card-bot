@@ -86,6 +86,7 @@ describe('POST /api/v1/definition_add', () => {
 
     prismaMock.word.findFirst.mockResolvedValue(mockWord as Word);
     prismaMock.definition.create.mockResolvedValue(newDef as Word);
+    prismaMock.$transaction.mockImplementation((async (operations: Promise<unknown>[]) => Promise.all(operations)) as never);
 
     const res = await request(app)
       .post('/api/v1/definition_add')

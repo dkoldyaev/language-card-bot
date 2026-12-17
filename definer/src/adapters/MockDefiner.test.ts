@@ -19,4 +19,15 @@ describe('MockDefiner', () => {
     expect(result[1].tags).toEqual(['informal']);
     expect(result[1].levels).toEqual(['B1']);
   });
+
+  it('knows no meaning for a word starting with the unknown prefix', async () => {
+    const result = await new MockDefiner().defineBatch(['nodefxyz', 'hello'], 'en');
+
+    expect(result[0]).toEqual([]);
+    expect(result[1]).toHaveLength(2);
+  });
+
+  it('fails for a word starting with the failing prefix', async () => {
+    await expect(new MockDefiner().define('faildefxyz', 'en')).rejects.toThrow('Mock definer failure');
+  });
 });

@@ -22,7 +22,7 @@ test.describe('Quiz Operations', () => {
     await expect(page.locator('nav').getByRole('button', { name: 'Quiz' })).toBeDisabled();
   });
 
-  test('answers a card by typing, translates it and switches definitions', async ({ page }) => {
+  test('a first-time learner is shown how to answer, sees translations and today\'s progress', async ({ page }) => {
     await addWordsAndAwaitDefinitions(page, ['apple'], { waitForTranslations: true });
     await openQuiz(page);
 
@@ -33,6 +33,17 @@ test.describe('Quiz Operations', () => {
     await expect(definition).toContainText('[Mock] Definition');
     await expect(definition).toContainText('for apple in en');
 
+    // Before the first answer: how the quiz works, and today's goal untouched.
+    const intro = page.getByTestId('quiz-intro');
+    await expect(intro).toContainText('type the word it describes');
+    const progress = page.getByTestId('quiz-daily-progress');
+    await expect(progress).toContainText('Today: 0 of 15 cards');
+
+    // A beginner gets the translation without asking for it.
+    const translation = page.getByTestId('quiz-translation');
+    await expect(translation).toHaveText(`Translation: [MOCK: en -> ru] ${await definition.innerText()}`);
+    await expect(page.getByRole('button', { name: 'Translate definition' })).toBeDisabled();
+
     const answerInput = page.getByLabel(/Your answer/i);
     const submitBtn = page.getByRole('button', { name: 'Submit', exact: true });
     const result = page.getByTestId('quiz-result');
@@ -41,26 +52,30 @@ test.describe('Quiz Operations', () => {
     await submitBtn.click();
     await expect(result).toHaveAttribute('data-result', 'INCORRECT');
     await expect(result).toContainText('banana');
+    await expect(intro).toBeHidden();
+    await expect(progress).toContainText('Today: 1 of 15 cards');
 
     await answerInput.fill('aple');
     await submitBtn.click();
     await expect(result).toHaveAttribute('data-result', 'CLOSE_MATCH');
     await expect(result).toContainText('aple');
+    await expect(progress).toContainText('Today: 2 of 15 cards');
 
-    const translateButton = page.getByRole('button', { name: 'Translate definition' });
-    await expect(translateButton).toBeEnabled();
-    await translateButton.click();
-    await expect(page.getByText(/Translation: \[MOCK: en -> ru\] \[Mock] Definition/)).toBeVisible();
-    await expect(translateButton).toBeDisabled();
-
+    // Another definition brings its own translation along.
     const firstDefinition = await definition.innerText();
     await page.getByRole('button', { name: 'Another definition' }).click();
     await expect(definition).not.toHaveText(firstDefinition);
     await expect(definition).toContainText('[Mock] Definition');
+    await expect(translation).toHaveText(`Translation: [MOCK: en -> ru] ${await definition.innerText()}`);
 
     await answerInput.fill('apple');
     await submitBtn.click();
     await expect(result).toHaveAttribute('data-result', 'SUCCESS');
+
+    // The intro stays dismissed on later visits.
+    await page.reload();
+    await expect(page.getByTestId('quiz-definition')).toBeVisible();
+    await expect(intro).toHaveCount(0);
   });
 
   test('moves to the next card after a correct answer', async ({ page }) => {
