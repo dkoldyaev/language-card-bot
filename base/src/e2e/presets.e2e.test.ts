@@ -25,6 +25,8 @@ describe('Presets E2E', () => {
   let stub: { restore: () => void };
 
   const as = (who: TestSetup, req: request.Test) => req.set('Authorization', `Bearer ${who.token}`);
+  /** A preset definition the preset brings no translation, tags or levels for. */
+  const def = (text: string) => ({ text, translations: {}, tags: [], levels: [] });
   const createPreset = (body: object) => as(admin, request(app).post('/api/v1/preset')).send({ type: 'word-definition', ...body });
   const listTitles = async (query = '') =>
     ((await as(regular, request(app).get(`/api/v1/preset${query}`))).body.presets as { title: string }[]).map((p) => p.title).sort();
@@ -65,7 +67,7 @@ describe('Presets E2E', () => {
   });
 
   it('only an admin can create, change or delete a preset', async () => {
-    const body = { title: 'Pack', for_language: 'en', type: 'word-definition', body: [{ word: 'test', definitions: ['a procedure'] }] };
+    const body = { title: 'Pack', for_language: 'en', type: 'word-definition', body: [{ word: 'test', definitions: [def('a procedure')] }] };
     const created = await createPreset(body);
     expect(created.status).toBe(201);
     const id = created.body.preset.id;
@@ -86,8 +88,8 @@ describe('Presets E2E', () => {
     // The learner has the (cached) catalogue open before every change.
     expect(await listTitles()).toEqual([]);
 
-    const verbs = (await createPreset({ title: 'English Verbs', for_language: 'en', body: [{ word: 'run', definitions: ['move swiftly'] }] })).body.preset;
-    await createPreset({ title: 'Spanish Basics', for_language: 'es', body: [{ word: 'hola', definitions: ['hello'] }] });
+    const verbs = (await createPreset({ title: 'English Verbs', for_language: 'en', body: [{ word: 'run', definitions: [def('move swiftly')] }] })).body.preset;
+    await createPreset({ title: 'Spanish Basics', for_language: 'es', body: [{ word: 'hola', definitions: [def('hello')] }] });
     expect(await listTitles()).toEqual(['English Verbs', 'Spanish Basics']);
     expect(await listTitles('?for_language=es')).toEqual(['Spanish Basics']);
 
@@ -108,13 +110,13 @@ describe('Presets E2E', () => {
         for_language: 'en',
         body: [
           {
-            word: 'Sunshine',
+            word: 'sunshine',
             definitions: [
-              { text: 'Direct sunlight', translations: { ru: 'прямой солнечный свет', de: 'direktes Sonnenlicht' } },
-              'Cheerfulness',
+              { text: 'Direct sunlight', translations: { ru: 'прямой солнечный свет', de: 'direktes Sonnenlicht' }, tags: [], levels: [] },
+              def('Cheerfulness'),
             ],
           },
-          { word: 'water', definitions: ['A clear liquid'] },
+          { word: 'water', definitions: [def('A clear liquid')] },
         ],
       })
     ).body.preset;
@@ -159,7 +161,7 @@ describe('Presets E2E', () => {
       data: { dictionaryId: regular.dictionary.id, text: 'apple', definitions: { create: { text: 'A round edible fruit' } } },
     });
     const preset = (
-      await createPreset({ title: 'Fruits', for_language: 'en', body: [{ word: 'apple', definitions: ['a round edible fruit', 'A tech company'] }] })
+      await createPreset({ title: 'Fruits', for_language: 'en', body: [{ word: 'apple', definitions: [def('a round edible fruit'), def('A tech company')] }] })
     ).body.preset;
 
     const res = await apply(preset.id);
@@ -179,7 +181,7 @@ describe('Presets E2E', () => {
   });
 
   it('refuses a preset for another language than the dictionary teaches', async () => {
-    const preset = (await createPreset({ title: 'Spanish', for_language: 'es', body: [{ word: 'hola', definitions: ['hello'] }] })).body.preset;
+    const preset = (await createPreset({ title: 'Spanish', for_language: 'es', body: [{ word: 'hola', definitions: [def('hello')] }] })).body.preset;
 
     const res = await apply(preset.id);
 

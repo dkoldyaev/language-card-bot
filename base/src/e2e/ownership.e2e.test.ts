@@ -55,7 +55,7 @@ describe('Ownership E2E', () => {
     imageId = word.definitions[0].images[0].id;
     presetId = (
       await prisma.preset.create({
-        data: { title: 'Fruits', forLanguage: 'en', type: 'word-definition', body: [{ word: 'pear', definitions: ['a fruit'] }] },
+        data: { title: 'Fruits', forLanguage: 'en', type: 'word-definition', body: [{ word: 'pear', definitions: [{ text: 'a fruit', translations: {}, tags: [], levels: [] }] }] },
       })
     ).id;
 
