@@ -42,6 +42,12 @@ test.describe('Locale and Routing logic', () => {
     await context.close();
   });
 
+  test('an old /settings address leads to the dashboard', async ({ page }) => {
+    await page.goto('/en/settings');
+    await expect(page).toHaveURL('/en');
+    await expect(page.getByRole('heading', { name: 'Welcome.' })).toBeVisible();
+  });
+
   test('should respect url locale and set cookie over browser locale', async ({ page }) => {
     // Even though browser is 'ru-RU', visiting '/en' should force English
     await page.goto('/en');

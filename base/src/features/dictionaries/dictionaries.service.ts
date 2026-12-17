@@ -142,12 +142,14 @@ export async function deleteDictionary(userId: number, dictionaryId: number) {
     throw new Error('Dictionary not found');
   }
 
+  // Read the state first: deleting the dictionary clears activeDictionaryId (onDelete: SetNull).
+  const userState = await prisma.userState.findUnique({ where: { userId } });
+
   await prisma.dictionary.delete({
     where: { id: dictionaryId },
   });
 
   // If deleted dictionary was active, switch to another
-  const userState = await prisma.userState.findUnique({ where: { userId } });
   if (userState?.activeDictionaryId === dictionaryId) {
     const nextDict = await prisma.dictionary.findFirst({
       where: { userId },

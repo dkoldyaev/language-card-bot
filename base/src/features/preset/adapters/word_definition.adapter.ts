@@ -17,6 +17,15 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
       throw new Error(`Invalid preset body format for word-definition type: ${parseResult.error.message}`);
     }
 
+    const dictionary = await prisma.dictionary.findUnique({
+      where: { id: dictionaryId },
+      select: { baseLanguage: true },
+    });
+    if (!dictionary) {
+      throw new Error(`Dictionary ${dictionaryId} not found`);
+    }
+    const baseLang = dictionary.baseLanguage.toLowerCase();
+
     const items = parseResult.data;
     let wordsCount = 0;
     let definitionsCount = 0;
@@ -114,12 +123,6 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
         console.error('Failed to publish dictionary_add_processing event:', err)
       );
     }
-
-    const dictionary = await prisma.dictionary.findUnique({
-      where: { id: dictionaryId },
-      select: { baseLanguage: true, targetLanguage: true },
-    });
-    const baseLang = dictionary?.baseLanguage.toLowerCase() || 'ru';
 
     // Pass 2: Batch add definitions for each word
     const defsToCreate: { wordId: number; text: string; translation?: string }[] = [];
@@ -248,6 +251,7 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
           wordId: word.id,
           wordText: word.text,
           totalDefinitions: word.definitions.length,
+          translated: translationsToCreate.some((t) => t.definitionId === newDef.id),
           dictionaryId,
           presets: [{ id: preset.id, title: preset.title }],
         });

@@ -1,5 +1,6 @@
 import type { Dictionary, User, UserState } from '@prisma/client';
 import request from 'supertest';
+import { vi } from 'vitest';
 import app from '../app';
 import { invalidateKeysByPattern } from '../core/cache';
 import { env } from '../core/env';
@@ -25,12 +26,49 @@ export async function clearDatabase() {
   const deletePresetTasks = prisma.presetGenerationTask.deleteMany();
   const deletePresets = prisma.preset.deleteMany();
   const deleteUsers = prisma.user.deleteMany();
-  await prisma.$transaction([deletePresetTasks, deletePresets, deleteUsers]);
+  const deleteImages = prisma.image.deleteMany();
+  await prisma.$transaction([deletePresetTasks, deletePresets, deleteUsers, deleteImages]);
   await dictionaryQueue.obliterate({ force: true });
   await presetQueue.obliterate({ force: true });
   await presetBatchQueue.obliterate({ force: true });
   // Quotas are counted per user id, and ids start over in a fresh database.
   await invalidateKeysByPattern('quota:*');
+  // Cached reads would otherwise outlive the rows they describe and leak into the next test.
+  await invalidateKeysByPattern('presets:*');
+  await invalidateKeysByPattern('dashboard:*');
+}
+
+/** What the definer stub answers for a word: two senses that name the word and its language. */
+export const stubDefinitions = (word: string, language: string) => [
+  `sense 1 of ${word} (${language})`,
+  `sense 2 of ${word} (${language})`,
+];
+
+/** What the translator stub answers for a text: it names both languages, so a swap shows. */
+export const stubTranslation = (text: string, from: string, to: string) => `[${from}->${to}] ${text}`;
+
+/**
+ * Replaces the definer and translator services, the only things outside this app the word
+ * pipeline calls. The answers depend on the request, so a test can tell which word, text and
+ * languages were sent. Everything else (Mercure, the hub, Redis) is still reached for real.
+ */
+export function stubDefinerAndTranslator() {
+  const originalFetch = global.fetch;
+  const spy = vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
+    const url = input.toString();
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url === env.DEFINER_API_URL) {
+      const { text, language } = JSON.parse(String(init?.body));
+      return json({ definitions: stubDefinitions(text, language) });
+    }
+    if (url === env.TRANSLATOR_API_URL) {
+      const { texts, sourceLanguage, targetLanguage } = JSON.parse(String(init?.body));
+      return json({ translations: (texts as string[]).map((text) => stubTranslation(text, sourceLanguage, targetLanguage)) });
+    }
+    return originalFetch(input, init);
+  });
+  return { restore: () => spy.mockRestore() };
 }
 
 export async function setupAdminUser(username: string): Promise<TestSetup> {

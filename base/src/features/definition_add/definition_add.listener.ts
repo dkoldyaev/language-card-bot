@@ -28,7 +28,8 @@ appEvents.on(Events.DEFINITION_ADDED, async (payload: DefinitionAddedPayload) =>
 // 2. Trigger: Start asynchronous loading of translation
 appEvents.on(Events.DEFINITION_ADDED, async (payload: DefinitionAddedPayload) => {
   const { definitionId, definitionText, userId, username, wordId, wordText } = payload;
-  
+  if (payload.translated) return;
+
   try {
     await enqueueFetchTranslations(
       [{ id: definitionId, text: definitionText }],

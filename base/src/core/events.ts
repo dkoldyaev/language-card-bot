@@ -30,6 +30,8 @@ export interface DefinitionAddedPayload {
   wordId: number;
   wordText: string;
   totalDefinitions: number;
+  /** It came with a translation (a preset's own), which a machine translation must not replace. */
+  translated: boolean;
   dictionaryId?: number;
   presets?: { id: number; title: string }[];
   sourceLanguage?: LanguageCode;

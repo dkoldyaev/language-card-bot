@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { addWordsAndAwaitDefinitions, addWordsToDictionary, enableFeature, register, wordCard } from './helpers';
+import { addWordsAndAwaitDefinitions, addWordsToDictionary, api, enableFeature, register, wordCard } from './helpers';
 
 const openDictionary = async (page: Page, name: string) => {
   await page.locator('nav').getByText('Dictionary').click();
@@ -177,6 +177,24 @@ test.describe('Dictionary', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete dictionary "Spanish deck"' })).toHaveCount(0);
+  });
+
+  test('deleting the dictionary being learnt makes the other one the one being learnt, also after a reload', async ({ page }) => {
+    await enableFeature(page, 'multiple-dictionaries');
+    await openDictionary(page, 'Vocabulary Deck');
+    await createSecondDictionary(page, 'Spanish deck');
+    await page.getByTestId('dictionary-page-switcher').locator('[data-testid^="dict-tab-"]').filter({ hasText: 'Vocabulary Deck' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Spanish deck' })).toBeVisible();
+
+    await page.goto('/en');
+    await page.reload();
+    await expect(page.getByTestId('dictionary-selector-button')).toContainText('ES → EN');
+    const { activeDictionaryId, dictionaries } = await (await (await api(page)).get('/dictionaries')).json();
+    expect(dictionaries).toEqual([expect.objectContaining({ id: activeDictionaryId, name: 'Spanish deck' })]);
   });
 
   test('deleting the last dictionary leaves the learner with a fresh one', async ({ page }) => {

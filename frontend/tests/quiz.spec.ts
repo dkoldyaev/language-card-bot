@@ -103,4 +103,26 @@ test.describe('Quiz Operations', () => {
     await expect(page.getByTestId('quiz-definition')).not.toContainText(`for ${word} in en`);
     await expect(page.getByLabel(/Your answer/i)).toBeEmpty();
   });
+
+  test('the dashboard counts the answers given in the quiz', async ({ page }) => {
+    const words = ['apple', 'banana'];
+    await addWordsAndAwaitDefinitions(page, words);
+    await page.locator('nav').getByText('Dashboard').click();
+    await expect(page.getByTestId('kpi-today-goal')).toHaveCount(0);
+
+    await openQuiz(page);
+    const word = await currentQuizWord(page, words);
+    await page.getByLabel(/Your answer/i).fill('zzzz');
+    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect(page.getByTestId('quiz-result')).toHaveAttribute('data-result', 'INCORRECT');
+    await page.getByLabel(/Your answer/i).fill(word);
+    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect(page.getByTestId('quiz-result')).toHaveAttribute('data-result', 'SUCCESS');
+
+    await page.locator('nav').getByText('Dashboard').click();
+    await expect(page.getByTestId('kpi-today-goal')).toContainText('2 of');
+    await expect(page.getByTestId('kpi-mastery')).toContainText('1 learning');
+    await expect(page.getByText('50% Accuracy')).toBeVisible();
+    await expect(page.getByText('Needs Attention').first()).toBeVisible();
+  });
 });

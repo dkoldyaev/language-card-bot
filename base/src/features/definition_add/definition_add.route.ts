@@ -54,6 +54,7 @@ router.post('/', authMiddleware, async (req: Request, res: Response) => {
       wordId: word.id,
       wordText: word.text,
       totalDefinitions,
+      translated: false,
       dictionaryId: word.dictionaryId,
       sourceLanguage: word.dictionary.targetLanguage,
       targetLanguage: word.dictionary.baseLanguage

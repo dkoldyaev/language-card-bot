@@ -1,52 +1,53 @@
 import request from 'supertest';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import app from '../app';
 import { prisma } from '../prisma';
 import type { TMessage } from '../types/message';
-import { clearDatabase, setupAdminUser, setupMercureListener, setupTestUser, type TestSetup, teardownMercureListener, waitForMercureMessages } from './helpers';
+import {
+  clearDatabase,
+  setupAdminUser,
+  setupMercureListener,
+  setupTestUser,
+  stubDefinerAndTranslator,
+  stubTranslation,
+  type TestSetup,
+  teardownMercureListener,
+  waitForMercureMessages,
+} from './helpers';
 
 describe('Presets E2E', () => {
   const regularUsername = 'e2e_regular_user';
-  const adminUsername = 'e2e_admin_user';
-
-  let regularUserToken: string;
-  let adminUserToken: string;
-  let regularSetup: TestSetup;
-  let adminSetup: TestSetup;
-
+  let regular: TestSetup;
+  let admin: TestSetup;
   let reader: ReadableStreamDefaultReader<Uint8Array>;
   let messages: TMessage[] = [];
   let streamPromise: Promise<void>;
+  let stub: { restore: () => void };
 
-  let fetchSpy: import('vitest').MockInstance;
-  let originalFetch: typeof global.fetch;
+  const as = (who: TestSetup, req: request.Test) => req.set('Authorization', `Bearer ${who.token}`);
+  const createPreset = (body: object) => as(admin, request(app).post('/api/v1/preset')).send({ type: 'word-definition', ...body });
+  const listTitles = async (query = '') =>
+    ((await as(regular, request(app).get(`/api/v1/preset${query}`))).body.presets as { title: string }[]).map((p) => p.title).sort();
+  const apply = (presetId: number, dictionaryId = regular.dictionary.id) =>
+    as(regular, request(app).post('/api/v1/preset/apply_preset')).send({ presetId, dictionaryId });
+  const dictionaryContent = async () =>
+    (
+      await prisma.word.findMany({
+        where: { dictionaryId: regular.dictionary.id },
+        include: { presets: true, definitions: { include: { presets: true, translation: true }, orderBy: { text: 'asc' } } },
+        orderBy: { text: 'asc' },
+      })
+    ).map((w) => ({
+      word: w.text,
+      presets: w.presets.map((p) => p.title),
+      definitions: w.definitions.map((d) => ({ text: d.text, presets: d.presets.map((p) => p.title), translation: d.translation?.text ?? null })),
+    }));
 
   beforeEach(async () => {
-    originalFetch = global.fetch;
-    fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async (url, options) => {
-      const urlStr = url.toString();
-      if (urlStr.includes('translate')) {
-        return new Response(JSON.stringify({ translations: ['mocked_translation'] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-      if (urlStr.includes('define')) {
-        return new Response(JSON.stringify({ definitions: ['mocked_definition'] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-      return originalFetch(url, options);
-    });
-
     await clearDatabase();
-
-    regularSetup = await setupTestUser(regularUsername);
-    regularUserToken = regularSetup.token;
-
-    adminSetup = await setupAdminUser(adminUsername);
-    adminUserToken = adminSetup.token;
+    stub = stubDefinerAndTranslator();
+    regular = await setupTestUser(regularUsername);
+    admin = await setupAdminUser('e2e_admin_user');
 
     const sse = await setupMercureListener(regularUsername);
     reader = sse.reader;
@@ -55,7 +56,7 @@ describe('Presets E2E', () => {
   });
 
   afterEach(async () => {
-    fetchSpy.mockRestore();
+    stub.restore();
     await teardownMercureListener(reader, streamPromise);
   });
 
@@ -63,236 +64,126 @@ describe('Presets E2E', () => {
     await prisma.$disconnect();
   });
 
-  it('should enforce admin guard on preset creation and allow admin to create preset', async () => {
-    // 1. Regular user tries to create a preset -> 403 Forbidden
-    const forbiddenRes = await request(app)
-      .post('/api/v1/preset')
-      .set('Authorization', `Bearer ${regularUserToken}`)
-      .send({
-        title: 'Forbidden Preset',
+  it('only an admin can create, change or delete a preset', async () => {
+    const body = { title: 'Pack', for_language: 'en', type: 'word-definition', body: [{ word: 'test', definitions: ['a procedure'] }] };
+    const created = await createPreset(body);
+    expect(created.status).toBe(201);
+    const id = created.body.preset.id;
+
+    const attempts = [
+      as(regular, request(app).post('/api/v1/preset')).send({ ...body, title: 'Mine' }),
+      as(regular, request(app).put(`/api/v1/preset/${id}`)).send({ title: 'Hijacked' }),
+      as(regular, request(app).delete(`/api/v1/preset/${id}`)),
+    ];
+    for (const res of await Promise.all(attempts)) {
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe('Forbidden: Admin access required');
+    }
+    expect(await prisma.preset.findMany({ select: { title: true } })).toEqual([{ title: 'Pack' }]);
+  });
+
+  it('the catalogue learners see follows what the admin creates, renames and deletes', async () => {
+    // The learner has the (cached) catalogue open before every change.
+    expect(await listTitles()).toEqual([]);
+
+    const verbs = (await createPreset({ title: 'English Verbs', for_language: 'en', body: [{ word: 'run', definitions: ['move swiftly'] }] })).body.preset;
+    await createPreset({ title: 'Spanish Basics', for_language: 'es', body: [{ word: 'hola', definitions: ['hello'] }] });
+    expect(await listTitles()).toEqual(['English Verbs', 'Spanish Basics']);
+    expect(await listTitles('?for_language=es')).toEqual(['Spanish Basics']);
+
+    expect((await as(regular, request(app).get(`/api/v1/preset/${verbs.id}`))).body.preset).toMatchObject({ title: 'English Verbs', for_language: 'en' });
+    expect((await as(admin, request(app).put(`/api/v1/preset/${verbs.id}`)).send({ title: 'Common Verbs' })).status).toBe(200);
+    expect(await listTitles('?for_language=en')).toEqual(['Common Verbs']);
+    expect((await as(regular, request(app).get(`/api/v1/preset/${verbs.id}`))).body.preset.title).toBe('Common Verbs');
+
+    expect((await as(admin, request(app).delete(`/api/v1/preset/${verbs.id}`))).status).toBe(200);
+    expect(await listTitles()).toEqual(['Spanish Basics']);
+    expect((await as(regular, request(app).get(`/api/v1/preset/${verbs.id}`))).status).toBe(404);
+  });
+
+  it('applying a preset fills the dictionary, live, keeping the translations the preset brings', async () => {
+    const preset = (
+      await createPreset({
+        title: 'Essentials',
         for_language: 'en',
-        type: 'word-definition',
-        body: [{ word: 'test', definitions: ['a procedure'] }],
-      });
-
-    expect(forbiddenRes.status).toBe(403);
-    expect(forbiddenRes.body.error).toBe('Forbidden: Admin access required');
-
-    // 2. Admin creates a preset -> 201 Created
-    const createRes = await request(app)
-      .post('/api/v1/preset')
-      .set('Authorization', `Bearer ${adminUserToken}`)
-      .send({
-        title: 'English Starter Pack',
-        for_language: 'en',
-        type: 'word-definition',
-        body: [
-          { word: 'apple', definitions: ['A round fruit with red or green skin'] },
-          { word: 'book', definitions: ['A set of written sheets of paper bound together'] },
-        ],
-      });
-
-    expect(createRes.status).toBe(201);
-    expect(createRes.body.preset.id).toBeDefined();
-    expect(createRes.body.preset.title).toBe('English Starter Pack');
-    expect(createRes.body.preset.for_language).toBe('en');
-
-    // Verify preset exists in Postgres DB
-    const presetInDb = await prisma.preset.findUnique({
-      where: { id: createRes.body.preset.id },
-    });
-    expect(presetInDb).not.toBeNull();
-    expect(presetInDb?.title).toBe('English Starter Pack');
-  });
-
-  it('should allow regular users to list and view presets', async () => {
-    // Admin creates two presets
-    await prisma.preset.createMany({
-      data: [
-        {
-          title: 'English Verbs',
-          forLanguage: 'en',
-          type: 'word-definition',
-          body: [{ word: 'run', definitions: ['move swiftly'] }],
-        },
-        {
-          title: 'Spanish Basics',
-          forLanguage: 'es',
-          type: 'word-definition',
-          body: [{ word: 'hola', definitions: ['hello'] }],
-        },
-      ],
-    });
-
-    // Regular user lists all presets
-    const listRes = await request(app)
-      .get('/api/v1/preset')
-      .set('Authorization', `Bearer ${regularUserToken}`);
-
-    expect(listRes.status).toBe(200);
-    expect(listRes.body.presets).toHaveLength(2);
-
-    // Regular user filters by language
-    const filterRes = await request(app)
-      .get('/api/v1/preset?for_language=es')
-      .set('Authorization', `Bearer ${regularUserToken}`);
-
-    expect(filterRes.status).toBe(200);
-    expect(filterRes.body.presets).toHaveLength(1);
-    expect(filterRes.body.presets[0].title).toBe('Spanish Basics');
-  });
-
-  it('should apply preset to user dictionary, save words to DB, and send Mercure events', async () => {
-    // Ensure regular user has an English dictionary (active dictionary defaults to targetLanguage 'en')
-    const userDict = regularSetup.dictionary;
-    expect(userDict.targetLanguage).toBe('en');
-
-    // Admin creates English preset
-    const preset = await prisma.preset.create({
-      data: {
-        title: 'Essential Vocabulary',
-        forLanguage: 'en',
-        type: 'word-definition',
         body: [
           {
-            word: 'sunshine',
-            definitions: ['Direct sunlight unbroken by cloud', 'Cheerfulness or happiness'],
-          },
-          {
-            word: 'water',
-            definitions: ['A colorless, transparent, odorless liquid'],
-          },
-        ],
-      },
-    });
-
-    // Regular user applies the preset
-    const applyRes = await request(app)
-      .post('/api/v1/preset/apply_preset')
-      .set('Authorization', `Bearer ${regularUserToken}`)
-      .send({
-        dictionaryId: userDict.id,
-        presetId: preset.id,
-      });
-
-    expect(applyRes.status).toBe(200);
-    expect(applyRes.body.success).toBe(true);
-    expect(applyRes.body.wordsCount).toBe(2);
-    expect(applyRes.body.definitionsCount).toBe(3);
-
-    // Verify words, definitions and m2m relations in database
-    const wordsInDb = await prisma.word.findMany({
-      where: { dictionaryId: userDict.id },
-      include: {
-        definitions: {
-          include: { presets: true },
-        },
-        presets: true,
-      },
-      orderBy: { text: 'asc' },
-    });
-
-    expect(wordsInDb).toHaveLength(2);
-    expect(wordsInDb[0].text).toBe('sunshine');
-    expect(wordsInDb[0].presets).toHaveLength(1);
-    expect(wordsInDb[0].presets[0].id).toBe(preset.id);
-    expect(wordsInDb[0].definitions).toHaveLength(2);
-    expect(wordsInDb[0].definitions[0].presets).toHaveLength(1);
-    expect(wordsInDb[0].definitions[0].presets[0].id).toBe(preset.id);
-
-    expect(wordsInDb[1].text).toBe('water');
-    expect(wordsInDb[1].presets).toHaveLength(1);
-    expect(wordsInDb[1].presets[0].id).toBe(preset.id);
-    expect(wordsInDb[1].definitions).toHaveLength(1);
-    expect(wordsInDb[1].definitions[0].presets).toHaveLength(1);
-    expect(wordsInDb[1].definitions[0].presets[0].id).toBe(preset.id);
-
-    // Verify Mercure events received on SSE topic
-    await waitForMercureMessages(messages, (m) => m.type === 'dictionary_add_definitions_received', 3);
-    const processingEvents = messages.filter((m) => m.type === 'dictionary_add_processing');
-    expect(processingEvents.length).toBe(1);
-    expect(processingEvents[0].words.length).toBeGreaterThanOrEqual(2);
-
-    const dictSyncEvents = messages.filter((m) => m.type === 'dictionaries_sync');
-    expect(dictSyncEvents.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('should link existing words and definitions to preset when preset is applied', async () => {
-    const userDict = regularSetup.dictionary;
-
-    // 1. Pre-create word and definition in user's dictionary WITHOUT preset relation
-    const existingWord = await prisma.word.create({
-      data: {
-        dictionaryId: userDict.id,
-        text: 'apple',
-        definitions: {
-          create: {
-            text: 'A round edible fruit',
-          },
-        },
-      },
-      include: {
-        definitions: true,
-        presets: true,
-      },
-    });
-
-    expect(existingWord.presets).toHaveLength(0);
-
-    // 2. Create preset that includes 'apple' with the existing definition and a new definition
-    const preset = await prisma.preset.create({
-      data: {
-        title: 'Fruits Pack',
-        forLanguage: 'en',
-        type: 'word-definition',
-        body: [
-          {
-            word: 'apple',
+            word: 'Sunshine',
             definitions: [
-              'A round edible fruit', // already exists
-              'A tech company', // new definition
+              { text: 'Direct sunlight', translations: { ru: 'прямой солнечный свет', de: 'direktes Sonnenlicht' } },
+              'Cheerfulness',
             ],
           },
+          { word: 'water', definitions: ['A clear liquid'] },
         ],
-      },
-    });
+      })
+    ).body.preset;
 
-    // 3. Apply preset
-    const applyRes = await request(app)
-      .post('/api/v1/preset/apply_preset')
-      .set('Authorization', `Bearer ${regularUserToken}`)
-      .send({
-        dictionaryId: userDict.id,
-        presetId: preset.id,
-      });
+    const res = await apply(preset.id);
 
-    expect(applyRes.status).toBe(200);
-    expect(applyRes.body.success).toBe(true);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, wordsCount: 2, definitionsCount: 3 });
 
-    // 4. Verify existing word and existing definition now have m2m relation to preset
-    const updatedWord = await prisma.word.findUnique({
-      where: { id: existingWord.id },
-      include: {
-        presets: true,
-        definitions: {
-          include: { presets: true },
-          orderBy: { text: 'asc' },
+    const [processing] = await waitForMercureMessages(messages, (m) => m.type === 'dictionary_add_processing', 1);
+    expect(processing.type === 'dictionary_add_processing' && processing.words.map((w) => w.word).sort()).toEqual(['sunshine', 'water']);
+    await waitForMercureMessages(messages, (m) => m.type === 'dictionary_add_definitions_received', 3);
+    const [sync] = await waitForMercureMessages(messages, (m) => m.type === 'dictionaries_sync', 1);
+    expect(sync).toMatchObject({ dictionaries: [{ id: regular.dictionary.id, wordCount: 2 }] });
+
+    // Let the translations that are still missing arrive, then check what the learner keeps.
+    await waitForMercureMessages(messages, (m) => m.type === 'definition_translate_loaded', 3);
+    await expect
+      .poll(dictionaryContent, { timeout: 5000 })
+      .toEqual([
+        {
+          word: 'sunshine',
+          presets: ['Essentials'],
+          definitions: [
+            { text: 'Cheerfulness', presets: ['Essentials'], translation: stubTranslation('Cheerfulness', 'en', 'ru') },
+            { text: 'Direct sunlight', presets: ['Essentials'], translation: 'прямой солнечный свет' },
+          ],
         },
-      },
+        {
+          word: 'water',
+          presets: ['Essentials'],
+          definitions: [{ text: 'A clear liquid', presets: ['Essentials'], translation: stubTranslation('A clear liquid', 'en', 'ru') }],
+        },
+      ]);
+    // Nothing overwrites the preset's own translation afterwards.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await dictionaryContent())[0].definitions[1].translation).toBe('прямой солнечный свет');
+  });
+
+  it('a preset reuses the words and definitions the learner already has', async () => {
+    await prisma.word.create({
+      data: { dictionaryId: regular.dictionary.id, text: 'apple', definitions: { create: { text: 'A round edible fruit' } } },
     });
+    const preset = (
+      await createPreset({ title: 'Fruits', for_language: 'en', body: [{ word: 'apple', definitions: ['a round edible fruit', 'A tech company'] }] })
+    ).body.preset;
 
-    expect(updatedWord).not.toBeNull();
-    if (!updatedWord) {
-      throw new Error('updatedWord is null');
-    }
-    // Word is linked to preset
-    expect(updatedWord?.presets).toHaveLength(1);
-    expect(updatedWord?.presets[0].id).toBe(preset.id);
+    const res = await apply(preset.id);
 
-    // Both existing and new definitions are linked to preset
-    expect(updatedWord?.definitions).toHaveLength(2);
-    for (const def of updatedWord.definitions) {
-      expect(def.presets.some((p) => p.id === preset.id)).toBe(true);
-    }
+    expect(res.body).toMatchObject({ success: true, wordsCount: 0, definitionsCount: 1 });
+    const content = await dictionaryContent();
+    expect(content).toHaveLength(1);
+    expect(content[0]).toMatchObject({ word: 'apple', presets: ['Fruits'] });
+    expect(content[0].definitions.map((d) => [d.text, d.presets])).toEqual([
+      ['A round edible fruit', ['Fruits']],
+      ['A tech company', ['Fruits']],
+    ]);
+
+    // Applying it again changes nothing.
+    expect((await apply(preset.id)).body).toMatchObject({ wordsCount: 0, definitionsCount: 0 });
+    expect((await dictionaryContent()).map((w) => w.definitions.length)).toEqual([2]);
+  });
+
+  it('refuses a preset for another language than the dictionary teaches', async () => {
+    const preset = (await createPreset({ title: 'Spanish', for_language: 'es', body: [{ word: 'hola', definitions: ['hello'] }] })).body.preset;
+
+    const res = await apply(preset.id);
+
+    expect(res.status).toBe(400);
+    expect(await dictionaryContent()).toEqual([]);
   });
 });

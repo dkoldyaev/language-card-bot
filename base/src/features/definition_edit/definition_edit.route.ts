@@ -4,6 +4,7 @@ import { prisma } from '../../prisma';
 import type { LanguageCode } from '../../types/language';
 import { enqueueFetchTranslations } from '../add_word/add_word.queue';
 import { getAuthUser } from '../auth/auth.service';
+import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { DefinitionEditRequestSchema } from './definition_edit.type';
 
 const router = Router();
@@ -47,6 +48,7 @@ router.put('/:id', authMiddleware, async (req: Request<{ id: string }>, res: Res
       where: { id: definitionId },
       data: { text }
     });
+    await invalidateDashboardCache(userId, definition.word.dictionaryId);
 
     await enqueueFetchTranslations(
       [{ id: updatedDefinition.id, text: updatedDefinition.text }],

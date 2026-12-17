@@ -2,17 +2,32 @@ import { test, expect } from '@playwright/test';
 import { addWordsToDictionary, api, login, register, storedToken, wordCard } from './helpers';
 
 test.describe('Authentication Flow', () => {
-  test('navigation between login and register', async ({ page }) => {
-    // 1. Initial navigation to login
-    await page.goto('/login');
-    await expect(page).toHaveURL('/en/login');
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+  test('a visitor who creates an account keeps the words added before it', async ({ page }, testInfo) => {
+    const username = `convert_${Date.now()}_${testInfo.workerIndex}`;
+    await page.goto('/en');
+    await page.getByTestId('first-words-input').fill('perro\ngato');
+    await page.getByTestId('first-words-submit').click();
+    await expect(page.getByTestId('dashboard-start-quiz')).toBeVisible();
+    const visitorId = (await (await (await api(page)).get('/auth/me')).json()).user.id;
 
-    // 2. Click on "Sign up" to go to registration
+    await page.getByTestId('sidebar-login-btn').click();
     await page.getByRole('link', { name: 'Sign up' }).click();
-    await expect(page).toHaveURL('/en/register');
-    await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Log in instead' })).toBeVisible();
+    await page.getByLabel(/Username|Login/i).fill(username);
+    await page.getByRole('button', { name: 'Create account' }).click();
+
+    await expect(page.getByRole('heading', { name: `Welcome, ${username}.` })).toBeVisible();
+    const me = (await (await (await api(page)).get('/auth/me')).json()).user;
+    expect(me).toMatchObject({ id: visitorId, isAnonymous: false });
+    await page.locator('nav').getByText('Dictionary').click();
+    await expect(wordCard(page, 'perro')).toBeVisible();
+    await expect(wordCard(page, 'gato')).toBeVisible();
+
+    // The words belong to the account now: they are there after signing out and back in.
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome.' })).toBeVisible();
+    await login(page, username);
+    await page.locator('nav').getByText('Dictionary').click();
+    await expect(wordCard(page, 'perro')).toBeVisible();
   });
 
   test('an unknown name is reported on the form, and the visitor keeps their session', async ({ page }, testInfo) => {

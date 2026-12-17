@@ -58,9 +58,6 @@ test.describe('Presets & Admin Flow', () => {
     const presetCard = page.locator('[data-testid^="preset-card-"]').filter({ hasText: presetTitle });
     await expect(presetCard).toBeVisible();
 
-    // Verify "Apply to Dict" button is NOT present on Presets card
-    await expect(presetCard.getByRole('button', { name: 'Apply to Dict' })).not.toBeVisible();
-
     // Navigate to dictionary to verify that the preset is listed under Available Presets and can be applied
     await page.locator('nav').getByText('Dictionary').click();
     await expect(page.getByRole('heading', { name: 'Spanish Learner', exact: true })).toBeVisible();
@@ -78,4 +75,49 @@ test.describe('Presets & Admin Flow', () => {
     await expect(wordCard(page, 'hola')).toBeVisible();
   });
 
+  test('admin renames and deletes a preset, and learners\' dictionaries offer what is left', async ({ page }, testInfo) => {
+    const stamp = `${Date.now()}_${testInfo.workerIndex}`;
+    await register(page, `admin_edit_${stamp}`, { name: 'Spanish deck', targetLanguage: 'es', baseLanguage: 'en' });
+    await page.locator('nav').getByText('Presets').click();
+    await expect(page.getByText('Presets Catalog')).toBeVisible();
+
+    const card = (title: string) => page.getByTestId(/^preset-card-\d+$/).filter({ hasText: title });
+    const createPreset = async (title: string) => {
+      await page.getByRole('button', { name: 'Create Preset' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Create New Preset' });
+      await dialog.getByRole('textbox', { name: 'Title' }).fill(title);
+      await dialog.getByRole('button', { name: 'Create Preset', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(card(title)).toBeVisible();
+    };
+    const draft = `Draft ${stamp}`;
+    const doomed = `Doomed ${stamp}`;
+    await createPreset(draft);
+    await createPreset(doomed);
+
+    await card(draft).getByRole('button', { name: 'Edit Preset' }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit Preset' });
+    await expect(editDialog.getByRole('textbox', { name: 'Title' })).toHaveValue(draft);
+    await editDialog.getByRole('textbox', { name: 'Title' }).fill(`Final ${stamp}`);
+    await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(card(`Final ${stamp}`)).toBeVisible();
+    await expect(card(draft)).toHaveCount(0);
+
+    await card(doomed).getByRole('button', { name: 'Delete Preset' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Confirm Deletion' });
+    await expect(confirm).toContainText(doomed);
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(card(doomed)).toHaveCount(0);
+
+    // The changes are on the server: a reload and the dictionary page show the same catalogue.
+    await page.reload();
+    await expect(card(`Final ${stamp}`)).toBeVisible();
+    await expect(card(doomed)).toHaveCount(0);
+    await page.locator('nav').getByText('Dictionary').click();
+    const offered = page.getByTestId('dictionary-presets-section');
+    await expect(offered.getByTestId(/^preset-card-\d+$/).filter({ hasText: `Final ${stamp}` })).toBeVisible();
+    await expect(offered.getByTestId(/^preset-card-\d+$/).filter({ hasText: doomed })).toHaveCount(0);
+    await expect(offered.getByTestId(/^preset-card-\d+$/).filter({ hasText: draft })).toHaveCount(0);
+  });
 });

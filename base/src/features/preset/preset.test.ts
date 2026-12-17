@@ -388,6 +388,9 @@ describe('Preset Feature API', () => {
         baseLanguage: 'en',
       } as Dictionary);
 
+      // The adapter reads the dictionary's base language to pick translations
+      prismaMock.dictionary.findUnique.mockResolvedValue({ baseLanguage: 'en' } as Dictionary);
+
       prismaMock.preset.findUnique.mockResolvedValue({
         id: 1,
         title: 'Spanish Basics',

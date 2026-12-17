@@ -5,6 +5,7 @@ import { env } from '../../core/env';
 import { appEvents, Events } from '../../core/events';
 import { prisma } from '../../prisma';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
+import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type {
   DictionaryAddDefinitionsReceivedEvent
@@ -82,6 +83,8 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       },
     });
 
+    await invalidateDashboardCache(userId, word.dictionary.id);
+
     // 3. Send "definitions received" event
     const definitionsReceivedEvent: DictionaryAddDefinitionsReceivedEvent = {
       version: 'v1',
@@ -119,7 +122,7 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       }))
     );
   } else if (job.name === 'fetchTranslations' || job.name === 'fetchTranslation') {
-    const { definitions, definitionId, definitionText, username, wordId, sourceLanguage, targetLanguage } = job.data;
+    const { definitions, definitionId, definitionText, userId, username, wordId, sourceLanguage, targetLanguage } = job.data;
 
     const defsToTranslate: { id: number; text: string }[] = Array.isArray(definitions)
       ? definitions
@@ -184,6 +187,9 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
         });
       })
     );
+
+    // The dashboard lists words needing attention with their translations.
+    await invalidateDashboardCache(userId);
 
     const savedTranslations: { id: number; translation: string }[] = defsToTranslate.map((def, i) => ({
       id: def.id,

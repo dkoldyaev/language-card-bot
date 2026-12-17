@@ -3,6 +3,7 @@ import { appEvents, Events } from '../../core/events';
 import { authMiddleware } from '../../middleware/auth';
 import { prisma } from '../../prisma';
 import { getAuthUser } from '../auth/auth.service';
+import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { DefinitionTranslateEditRequestSchema } from './definition_translate_edit.type';
 
 const router = Router();
@@ -53,6 +54,8 @@ router.put('/:id', authMiddleware, async (req: Request<{ id: string }>, res: Res
         }
       });
     }
+
+    await invalidateDashboardCache(userId, definition.word.dictionaryId);
 
     appEvents.emit(Events.TRANSLATION_ADDED, {
       username,
