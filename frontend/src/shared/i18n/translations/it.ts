@@ -183,7 +183,6 @@ const it = {
   'presets.previewLangInfo': 'Lingua: {{lang}} • Parole totali: {{count}}',
   'presets.closeBtn': 'Chiudi',
   'presets.addThisPresetBtn': 'Aggiungi questo preset',
-  'presets.noDefinitions': 'Nessuna definizione',
 
   // Presets Page
   'presets.catalogTitle': 'Catalogo preset',

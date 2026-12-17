@@ -14,12 +14,7 @@ export class MockDefiner implements IDefiner {
   }
 
   async defineBatch(texts: string[], language: LanguageCode): Promise<DefinitionItem[][]> {
-    let delay = Math.floor(Math.random() * 1300) + 200; // Random delay between 200ms and 1500ms
-    if (env.MOCK_TIMEOUT !== undefined) {
-      delay = parseInt(env.MOCK_TIMEOUT, 10);
-      if (Number.isNaN(delay)) delay = 0;
-    }
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    await new Promise((resolve) => setTimeout(resolve, env.MOCK_TIMEOUT));
     // Ways to see the app handle a definer that fails or knows no meaning, without a real one.
     if (texts.some((text) => text.startsWith(MOCK_FAILING_PREFIX))) {
       throw new Error(`Mock definer failure for words starting with "${MOCK_FAILING_PREFIX}"`);

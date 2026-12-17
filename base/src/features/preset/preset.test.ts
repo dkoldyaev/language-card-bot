@@ -55,7 +55,7 @@ describe('Preset Feature API', () => {
           title: 'Top 100 Spanish Words',
           forLanguage: 'es',
           type: 'word-definition',
-          body: [{ word: 'hola', definitions: ['hello'] }],
+          body: [{ word: 'hola', definitions: [{ text: 'hello', translations: {}, tags: [], levels: [] }] }],
           createdAt: new Date('2026-01-01'),
           updatedAt: new Date('2026-01-01'),
         },
@@ -73,7 +73,7 @@ describe('Preset Feature API', () => {
           title: 'Top 100 Spanish Words',
           forLanguage: 'es',
           type: 'word-definition',
-          body: [{ word: 'hola', definitions: ['hello'] }],
+          body: [{ word: 'hola', definitions: [{ text: 'hello', translations: {}, tags: [], levels: [] }] }],
           createdAt: new Date('2026-01-01'),
           updatedAt: new Date('2026-01-01'),
         } as unknown,
@@ -148,7 +148,7 @@ describe('Preset Feature API', () => {
         title: 'Spanish Basics',
         forLanguage: 'es',
         type: 'word-definition',
-        body: [{ word: 'hola', definitions: ['hello'] }],
+        body: [{ word: 'hola', definitions: [{ text: 'hello', translations: {}, tags: [], levels: [] }] }],
         createdAt: new Date('2026-01-01'),
         updatedAt: new Date('2026-01-01'),
       } as Preset);
@@ -177,7 +177,7 @@ describe('Preset Feature API', () => {
           title: 'Spanish 101',
           for_language: 'es',
           type: 'word-definition',
-          body: [{ word: 'casa', definitions: ['house'] }],
+          body: [{ word: 'casa', definitions: [{ text: 'house', translations: {}, tags: [], levels: [] }] }],
         });
 
       expect(res.status).toBe(403);
@@ -195,7 +195,7 @@ describe('Preset Feature API', () => {
         title: 'Spanish 101',
         forLanguage: 'es',
         type: 'word-definition',
-        body: [{ word: 'casa', definitions: ['house'] }],
+        body: [{ word: 'casa', definitions: [{ text: 'house', translations: {}, tags: [], levels: [] }] }],
         createdAt: new Date('2026-01-01'),
         updatedAt: new Date('2026-01-01'),
       } as Preset);
@@ -207,7 +207,7 @@ describe('Preset Feature API', () => {
           title: 'Spanish 101',
           for_language: 'es',
           type: 'word-definition',
-          body: [{ word: 'casa', definitions: ['house'] }],
+          body: [{ word: 'casa', definitions: [{ text: 'house', translations: {}, tags: [], levels: [] }] }],
         });
 
       expect(res.status).toBe(201);
@@ -219,10 +219,28 @@ describe('Preset Feature API', () => {
           description: null,
           forLanguage: 'es',
           type: 'word-definition',
-          body: [{ word: 'casa', definitions: ['house'] }],
+          body: [{ word: 'casa', definitions: [{ text: 'house', translations: {}, tags: [], levels: [] }] }],
         },
       });
       expect(mockInvalidateKeysByPattern).toHaveBeenCalledWith('presets:*');
+    });
+
+    it('should reject a body in an old format', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ id: adminUserId, username: 'admin_user', isAdmin: true } as User);
+
+      for (const body of [
+        [{ word: 'casa', definitions: ['house'] }],
+        [{ word: 'casa', definitions: [{ text: 'house', translation: 'дом' }] }],
+        [{ word: 'Casa', definitions: [{ text: 'house', translations: {} }] }],
+        [{ word: 'casa', definitions: [] }],
+      ]) {
+        const res = await request(app)
+          .post('/api/v1/preset')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ title: 'Spanish 101', for_language: 'es', type: 'word-definition', body });
+        expect(res.status).toBe(400);
+      }
+      expect(prismaMock.preset.create).not.toHaveBeenCalled();
     });
   });
 
@@ -365,7 +383,7 @@ describe('Preset Feature API', () => {
         title: 'Spanish Words',
         forLanguage: 'es',
         type: 'word-definition',
-        body: [{ word: 'hola', definitions: ['hello'] }],
+        body: [{ word: 'hola', definitions: [{ text: 'hello', translations: {}, tags: [], levels: [] }] }],
       } as Preset);
 
       const res = await request(app)
@@ -399,11 +417,14 @@ describe('Preset Feature API', () => {
         body: [
           {
             word: 'hola',
-            definitions: ['An informal greeting', 'Used when meeting someone'],
+            definitions: [
+              { text: 'An informal greeting', translations: {}, tags: [], levels: [] },
+              { text: 'Used when meeting someone', translations: {}, tags: [], levels: [] },
+            ],
           },
           {
             word: 'gracias',
-            definitions: [{ text: 'Used to express gratitude' }],
+            definitions: [{ text: 'Used to express gratitude', translations: {}, tags: [], levels: [] }],
           },
         ],
       } as unknown);

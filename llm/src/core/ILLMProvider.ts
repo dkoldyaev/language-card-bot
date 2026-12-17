@@ -1,13 +1,23 @@
-export type LLMProviderType = 'mistral' | 'gemini' | 'mock';
+import { z } from 'zod';
+
+export const LLM_PROVIDERS = ['mistral', 'gemini', 'mock'] as const;
+export type LLMProviderType = (typeof LLM_PROVIDERS)[number];
 
 /** "flex": Gemini Flex inference (half price, minutes of latency, may be shed under load). */
-export type ServiceTier = 'standard' | 'flex';
+export const SERVICE_TIERS = ['standard', 'flex'] as const;
+export type ServiceTier = (typeof SERVICE_TIERS)[number];
+
+/**
+ * A strict JSON Schema (see `findStrictSchemaViolations`): the shape providers decode the
+ * answer into and the service checks the answer against.
+ */
+export type JsonSchema = Record<string, unknown>;
 
 export interface GenerateOptions {
   prompt: string;
   model: string;
-  jsonFormat: string | Record<string, unknown>;
-  serviceTier?: ServiceTier;
+  jsonSchema: JsonSchema;
+  serviceTier: ServiceTier;
 }
 
 export interface ModelInfo {
@@ -15,10 +25,10 @@ export interface ModelInfo {
   outputTokenLimit: number;
 }
 
-/** One request of a batch job: the same prompt and format a generate call takes. */
+/** One request of a batch job: the same prompt and schema a generate call takes. */
 export interface BatchRequestInput {
   prompt: string;
-  jsonFormat: string | Record<string, unknown>;
+  jsonSchema: JsonSchema;
 }
 
 /** Outcome of one batch request, in the order the requests were given. */
@@ -37,111 +47,77 @@ export interface ILLMProvider {
   getBatch(id: string): Promise<BatchStatus>;
 }
 
-export function formatToString(jsonFormat: string | Record<string, unknown>): string {
-  return typeof jsonFormat === 'string' ? jsonFormat : JSON.stringify(jsonFormat, null, 2);
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
- * Parses `jsonFormat` into a strict JSON Schema object when a JSON Schema (`type` + `properties` / `items`) is given.
- * Recursively sets `additionalProperties: false` and ensures every property of an object is listed in `required`
- * (making previously optional properties nullable) so strict structured output decoding works across Gemini and Mistral.
- * Returns `undefined` when `jsonFormat` is a free-text format description rather than a JSON Schema.
+ * Lists why `node` is not a strict structured-output schema. Strict means: every object lists
+ * its `properties`, has `additionalProperties: false` and requires every property (an absent
+ * value is modelled explicitly, never as an optional key); every array describes its `items`.
+ * Gemini and Mistral decode only such schemas reliably, and the answer can then be checked
+ * against the very same schema.
  */
-export function toStrictJsonSchema(jsonFormat: string | Record<string, unknown>): Record<string, unknown> | undefined {
-  let candidate: unknown = jsonFormat;
-  if (typeof jsonFormat === 'string') {
-    const trimmed = jsonFormat.trim();
-    if (!trimmed.startsWith('{')) return undefined;
-    try {
-      candidate = JSON.parse(trimmed);
-    } catch {
-      return undefined;
-    }
+export function findStrictSchemaViolations(node: unknown, path = '$'): string[] {
+  if (!isPlainRecord(node)) return [`${path}: a schema must be an object`];
+
+  const violations: string[] = [];
+  if (Array.isArray(node.anyOf)) {
+    node.anyOf.forEach((branch, i) => {
+      violations.push(...findStrictSchemaViolations(branch, `${path}.anyOf[${i}]`));
+    });
+    return violations;
   }
-  if (!isPlainRecord(candidate)) return undefined;
-  const rootType = candidate.type;
-  const looksLikeJsonSchema =
-    (rootType === 'object' && isPlainRecord(candidate.properties)) ||
-    (rootType === 'array' && isPlainRecord(candidate.items)) ||
-    (rootType === 'object' && Object.keys(candidate).length === 1);
-  if (!looksLikeJsonSchema) return undefined;
 
-  return normalizeSchemaNode(candidate);
-}
-
-function makeNullableNode(node: Record<string, unknown>): Record<string, unknown> {
-  const t = node.type;
-  if (typeof t === 'string' && t !== 'null') {
-    return { ...node, type: [t, 'null'] };
-  }
-  if (Array.isArray(t) && !t.includes('null')) {
-    return { ...node, type: [...t, 'null'] };
-  }
-  return node;
-}
-
-function normalizeSchemaNode(node: Record<string, unknown>): Record<string, unknown> {
-  const clone: Record<string, unknown> = { ...node };
-
-  if (clone.type === 'object' || isPlainRecord(clone.properties)) {
-    const rawProps = isPlainRecord(clone.properties) ? clone.properties : {};
-    const propKeys = Object.keys(rawProps);
-    const existingRequired = new Set<string>(
-      Array.isArray(clone.required) ? clone.required.filter((k): k is string => typeof k === 'string') : []
-    );
-    const hasExplicitPartialRequired = existingRequired.size > 0 && existingRequired.size < propKeys.length;
-
-    const normalizedProps: Record<string, unknown> = {};
-    for (const key of propKeys) {
-      const propVal = rawProps[key];
-      let normalizedProp = isPlainRecord(propVal) ? normalizeSchemaNode(propVal) : propVal;
-      if (hasExplicitPartialRequired && !existingRequired.has(key) && isPlainRecord(normalizedProp)) {
-        normalizedProp = makeNullableNode(normalizedProp);
+  switch (node.type) {
+    case 'object': {
+      if (!isPlainRecord(node.properties)) return [`${path}: an object must list its properties`];
+      const keys = Object.keys(node.properties);
+      if (node.additionalProperties !== false) violations.push(`${path}: additionalProperties must be false`);
+      const required = Array.isArray(node.required) ? node.required : [];
+      const missing = keys.filter((key) => !required.includes(key));
+      if (missing.length > 0) violations.push(`${path}: every property must be required, not: ${missing.join(', ')}`);
+      for (const key of keys) {
+        violations.push(...findStrictSchemaViolations(node.properties[key], `${path}.${key}`));
       }
-      normalizedProps[key] = normalizedProp;
+      return violations;
     }
-
-    clone.type = 'object';
-    clone.properties = normalizedProps;
-    clone.required = propKeys;
-    clone.additionalProperties = false;
+    case 'array':
+      return findStrictSchemaViolations(node.items, `${path}[]`);
+    case 'string':
+    case 'number':
+    case 'integer':
+    case 'boolean':
+    case 'null':
+      return [];
+    default:
+      return [`${path}: unsupported type ${JSON.stringify(node.type)}`];
   }
-
-  if (isPlainRecord(clone.items)) {
-    clone.items = normalizeSchemaNode(clone.items);
-  } else if (Array.isArray(clone.items)) {
-    clone.items = clone.items.map((item) => (isPlainRecord(item) ? normalizeSchemaNode(item) : item));
-  }
-
-  for (const combinator of ['anyOf', 'oneOf', 'allOf'] as const) {
-    if (Array.isArray(clone[combinator])) {
-      clone[combinator] = (clone[combinator] as unknown[]).map((branch) =>
-        isPlainRecord(branch) ? normalizeSchemaNode(branch) : branch
-      );
-    }
-  }
-
-  if (isPlainRecord(clone.$defs)) {
-    clone.$defs = Object.fromEntries(
-      Object.entries(clone.$defs).map(([k, v]) => [k, isPlainRecord(v) ? normalizeSchemaNode(v) : v])
-    );
-  }
-
-  return clone;
 }
 
-/** Parses model output as JSON, tolerating a ```json fence around it. */
-export function parseJsonContent(provider: LLMProviderType, raw: string): unknown {
-  const cleanContent = raw.replace(/^```json\s*/i, '').replace(/\s*```$/i, '').trim();
+/** The model's answer is not valid JSON or does not match the requested schema. */
+export class InvalidOutputError extends Error {
+  constructor(provider: LLMProviderType, model: string, reason: string) {
+    super(`${provider} model "${model}" returned an answer that does not match the requested schema: ${reason}`);
+    this.name = 'InvalidOutputError';
+  }
+}
+
+/** Parses the model's answer as JSON. Strict structured output never wraps it in anything. */
+export function parseJsonContent(provider: LLMProviderType, model: string, raw: string): unknown {
   try {
-    return JSON.parse(cleanContent);
+    return JSON.parse(raw);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`Failed to parse ${provider} response as JSON: ${message}. Content: ${cleanContent}`);
+    throw new InvalidOutputError(provider, model, `not JSON (${message}). Content: ${raw}`);
+  }
+}
+
+/** Throws InvalidOutputError unless `data` matches `jsonSchema`. */
+export function assertMatchesSchema(provider: LLMProviderType, model: string, jsonSchema: JsonSchema, data: unknown): void {
+  const result = z.fromJSONSchema(jsonSchema).safeParse(data);
+  if (!result.success) {
+    throw new InvalidOutputError(provider, model, z.prettifyError(result.error));
   }
 }
 

@@ -18,7 +18,7 @@ async function main() {
           definitions: [
             {
               text: 'a common animal with four legs, especially kept by people as a pet or to hunt or guard things',
-              translation: 'собака',
+              translations: { ru: 'собака' },
               tags: ['animal', 'pet'],
               levels: ['A1']
             }
@@ -29,7 +29,7 @@ async function main() {
           definitions: [
             {
               text: 'a small animal with fur, four legs, a tail, and claws, usually kept as a pet',
-              translation: 'кошка',
+              translations: { ru: 'кошка' },
               tags: ['animal', 'pet'],
               levels: ['A1']
             }
@@ -52,7 +52,7 @@ async function main() {
           definitions: [
             {
               text: 'the process of discussing something with someone in order to reach an agreement with them',
-              translation: 'переговоры',
+              translations: { ru: 'переговоры' },
               tags: ['business', 'communication'],
               levels: ['B2']
             }
@@ -63,7 +63,7 @@ async function main() {
           definitions: [
             {
               text: 'the income that a government or company receives regularly',
-              translation: 'доход',
+              translations: { ru: 'доход' },
               tags: ['business', 'finance'],
               levels: ['B1', 'B2']
             }
@@ -86,7 +86,7 @@ async function main() {
           definitions: [
             {
               text: 'a round fruit with red or green skin and a whitish interior',
-              translation: 'яблоко',
+              translations: { ru: 'яблоко' },
               tags: ['food', 'fruit'],
               levels: ['A1', 'A2']
             }

@@ -260,10 +260,6 @@ router.post('/login', optionalAuthMiddleware, validateRequest(UsernameAuthReques
 // ==========================================
 
 router.post('/google', optionalAuthMiddleware, validateRequest(GoogleAuthRequestSchema), async (req: Request<unknown, unknown, GoogleAuthRequest>, res: Response<AuthResponse | { error: string }>) => {
-  if (!env.GOOGLE_CLIENT_ID) {
-    return res.status(500).json({ error: 'Google OAuth is not configured on the server' });
-  }
-
   const { credential } = req.body;
 
   try {

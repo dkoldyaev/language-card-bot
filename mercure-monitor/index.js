@@ -1,7 +1,14 @@
 import jwt from 'jsonwebtoken';
 
-const mercureUrl = process.env.MERCURE_URL || 'http://mercure/.well-known/mercure';
-const jwtKey = process.env.MERCURE_JWT_KEY || 'supersecret_mercure_key';
+const mercureUrl = process.env.MERCURE_URL;
+const jwtKey = process.env.MERCURE_JWT_KEY;
+const missing = Object.entries({ MERCURE_URL: mercureUrl, MERCURE_JWT_KEY: jwtKey })
+  .filter(([, value]) => !value)
+  .map(([name]) => name);
+if (missing.length > 0) {
+  console.error(`❌ Missing environment variables in mercure-monitor: ${missing.join(', ')}`);
+  process.exit(1);
+}
 
 const token = jwt.sign(
   { mercure: { subscribe: ['*'] } },

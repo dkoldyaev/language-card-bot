@@ -41,6 +41,9 @@ interface AuthData {
 }
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+if (!GOOGLE_CLIENT_ID) {
+  throw new Error('VITE_GOOGLE_CLIENT_ID is required');
+}
 
 function AuthContent() {
   const { t, locale } = useTranslation();
@@ -49,6 +52,9 @@ function AuthContent() {
   const navigate = useNavigate();
 
   const authProvider = import.meta.env.VITE_AUTH_PROVIDER;
+  if (authProvider !== 'google' && authProvider !== 'test-username') {
+    throw new Error(`VITE_AUTH_PROVIDER must be "google" or "test-username", got "${authProvider}"`);
+  }
   const isTestAuth = authProvider === 'test-username';
   const isRegisterRoute = location.pathname.endsWith('/register');
 

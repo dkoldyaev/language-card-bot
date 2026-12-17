@@ -1,30 +1,16 @@
 import { type NextFunction, type Request, type Response, Router } from 'express';
 import { z } from 'zod';
+import { BatchStatusQuerySchema, CreateBatchRequestSchema } from '../core/contract';
 import { LLMProviderFactory } from '../core/LLMProviderFactory';
 
 const router = Router();
 
-const ProviderSchema = z.enum(['mistral', 'gemini', 'mock'] as const);
-
-const CreateBatchSchema = z.object({
-  provider: ProviderSchema,
-  model: z.string().min(1, 'Model is required'),
-  requests: z
-    .array(
-      z.object({
-        prompt: z.string().min(1, 'Prompt is required'),
-        jsonFormat: z.union([z.string().min(1), z.record(z.string(), z.unknown())]),
-      })
-    )
-    .min(1, 'At least one request is required'),
-});
-
 /** POST /api/v1/batches → { id }: submits the requests as one batch job of the provider. */
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const parseResult = CreateBatchSchema.safeParse(req.body);
+    const parseResult = CreateBatchRequestSchema.safeParse(req.body);
     if (!parseResult.success) {
-      res.status(400).json({ error: 'Invalid request data', details: parseResult.error.issues });
+      res.status(400).json({ error: 'INVALID_REQUEST', message: z.prettifyError(parseResult.error) });
       return;
     }
     const { provider, model, requests } = parseResult.data;
@@ -35,15 +21,19 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
   }
 });
 
-/** GET /api/v1/batches/:id?provider=gemini → { state, results? , error? }; results follow the request order. */
+/**
+ * GET /api/v1/batches/:id?provider=gemini → BatchStatus; results follow the request order.
+ * Results are not checked against the request schemas here (the job keeps no copy of them):
+ * the caller parses each one with the schema it sent.
+ */
 router.get('/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const provider = ProviderSchema.safeParse(req.query.provider);
-    if (!provider.success) {
-      res.status(400).json({ error: 'Invalid request data', details: provider.error.issues });
+    const parseResult = BatchStatusQuerySchema.safeParse(req.query);
+    if (!parseResult.success) {
+      res.status(400).json({ error: 'INVALID_REQUEST', message: z.prettifyError(parseResult.error) });
       return;
     }
-    const status = await LLMProviderFactory.getProvider(provider.data).getBatch(String(req.params.id));
+    const status = await LLMProviderFactory.getProvider(parseResult.data.provider).getBatch(String(req.params.id));
     res.json(status);
   } catch (error) {
     next(error);

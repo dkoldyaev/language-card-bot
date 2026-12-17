@@ -209,7 +209,6 @@ const uk = {
   'presets.previewLangInfo': 'Мова: {{lang}} • Всього слів: {{count}}',
   'presets.closeBtn': 'Закрити',
   'presets.addThisPresetBtn': 'Додати цей пресет',
-  'presets.noDefinitions': 'Немає визначення',
 
   // Presets Page
   'presets.catalogTitle': 'Каталог пресетів',

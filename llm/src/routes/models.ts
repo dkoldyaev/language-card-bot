@@ -1,20 +1,16 @@
 import { type NextFunction, type Request, type Response, Router } from 'express';
 import { z } from 'zod';
+import { ModelInfoQuerySchema } from '../core/contract';
 import { LLMProviderFactory } from '../core/LLMProviderFactory';
 
 const router = Router();
-
-const ModelInfoQuerySchema = z.object({
-  provider: z.enum(['mistral', 'gemini', 'mock'] as const),
-  model: z.string().min(1, 'Model is required'),
-});
 
 /** GET /api/v1/models?provider=gemini&model=gemini-3.1-flash-lite → { outputTokenLimit } */
 router.get('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const parseResult = ModelInfoQuerySchema.safeParse(req.query);
     if (!parseResult.success) {
-      res.status(400).json({ error: 'Invalid request data', details: parseResult.error.issues });
+      res.status(400).json({ error: 'INVALID_REQUEST', message: z.prettifyError(parseResult.error) });
       return;
     }
     const { provider, model } = parseResult.data;

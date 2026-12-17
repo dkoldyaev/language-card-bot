@@ -183,7 +183,6 @@ const tr = {
   'presets.previewLangInfo': 'Dil: {{lang}} • Toplam kelime: {{count}}',
   'presets.closeBtn': 'Kapat',
   'presets.addThisPresetBtn': 'Bu Şablonu Ekle',
-  'presets.noDefinitions': 'Tanım yok',
 
   // Presets Page
   'presets.catalogTitle': 'Şablon Kataloğu',

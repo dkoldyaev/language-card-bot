@@ -183,7 +183,6 @@ const de = {
   'presets.previewLangInfo': 'Sprache: {{lang}} • Wörter gesamt: {{count}}',
   'presets.closeBtn': 'Schließen',
   'presets.addThisPresetBtn': 'Diese Vorlage hinzufügen',
-  'presets.noDefinitions': 'Keine Definition',
 
   // Presets Page
   'presets.catalogTitle': 'Vorlagenkatalog',

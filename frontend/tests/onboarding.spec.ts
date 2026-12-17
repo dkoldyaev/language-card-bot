@@ -38,8 +38,8 @@ test.describe('Onboarding of a new visitor', () => {
         forLanguage: 'it',
         type: 'word-definition',
         body: [
-          { word: 'mela', definitions: [{ text: 'frutto rotondo dalla buccia rossa o verde', translations: { en: 'a round fruit with red or green skin' } }] },
-          { word: 'casa', definitions: [{ text: 'edificio dove vivono le persone', translations: { en: 'a building where people live' } }] },
+          { word: 'mela', definitions: [{ text: 'frutto rotondo dalla buccia rossa o verde', translations: { en: 'a round fruit with red or green skin' }, tags: [], levels: [] }] },
+          { word: 'casa', definitions: [{ text: 'edificio dove vivono le persone', translations: { en: 'a building where people live' }, tags: [], levels: [] }] },
         ],
       },
     });

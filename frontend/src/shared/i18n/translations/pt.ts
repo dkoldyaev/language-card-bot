@@ -183,7 +183,6 @@ const pt = {
   'presets.previewLangInfo': 'Idioma: {{lang}} • Total de palavras: {{count}}',
   'presets.closeBtn': 'Fechar',
   'presets.addThisPresetBtn': 'Adicionar este modelo',
-  'presets.noDefinitions': 'Sem definição',
 
   // Presets Page
   'presets.catalogTitle': 'Catálogo de modelos',

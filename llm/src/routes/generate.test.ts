@@ -18,144 +18,171 @@ vi.mock('../core/cache', () => ({
   },
 }));
 
+const DEFINITIONS_SCHEMA = {
+  type: 'object',
+  properties: { definitions: { type: 'array', items: { type: 'string' } } },
+  required: ['definitions'],
+  additionalProperties: false,
+};
+
+const validBody = {
+  prompt: 'Define hello',
+  provider: 'mock',
+  model: 'test-model',
+  jsonSchema: DEFINITIONS_SCHEMA,
+  serviceTier: 'standard',
+};
+
+function providerReturning(generate: ILLMProvider['generate']): ILLMProvider {
+  const provider: ILLMProvider = { generate, getModelInfo: vi.fn(), createBatch: vi.fn(), getBatch: vi.fn() };
+  vi.mocked(LLMProviderFactory.getProvider).mockReturnValue(provider);
+  return provider;
+}
+
 describe('POST /api/v1/generate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it('should return 400 if required fields are missing', async () => {
-    const res = await request(app)
-      .post('/api/v1/generate')
-      .send({});
+    const res = await request(app).post('/api/v1/generate').send({});
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid request data');
+    expect(res.body.error).toBe('INVALID_REQUEST');
   });
 
   it('should return 400 if invalid provider is provided', async () => {
     const res = await request(app)
       .post('/api/v1/generate')
+      .send({ ...validBody, provider: 'unsupported_provider' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('INVALID_REQUEST');
+  });
+
+  it('should return 400 for unknown keys (no aliases)', async () => {
+    const { jsonSchema, ...rest } = validBody;
+    const res = await request(app)
+      .post('/api/v1/generate')
+      .send({ ...rest, responseFormat: jsonSchema });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('should return 400 without a service tier', async () => {
+    const { serviceTier: _, ...rest } = validBody;
+    const res = await request(app).post('/api/v1/generate').send(rest);
+
+    expect(res.status).toBe(400);
+  });
+
+  it('should reject a free-text format', async () => {
+    const res = await request(app)
+      .post('/api/v1/generate')
+      .send({ ...validBody, jsonSchema: 'JSON object with definitions array of strings' });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('should reject a schema with an optional property', async () => {
+    const res = await request(app)
+      .post('/api/v1/generate')
       .send({
-        prompt: 'test',
-        provider: 'unsupported_provider',
-        model: 'some-model',
-        jsonFormat: { definitions: ['string'] },
+        ...validBody,
+        jsonSchema: {
+          type: 'object',
+          properties: { definitions: { type: 'array', items: { type: 'string' } }, note: { type: 'string' } },
+          required: ['definitions'],
+          additionalProperties: false,
+        },
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid request data');
+    expect(res.body.message).toContain('every property must be required, not: note');
   });
 
-  it('should return cached result if present in cache', async () => {
-    vi.mocked(redisClient.get).mockResolvedValueOnce(JSON.stringify({ cached: true, definitions: ['Cached 1'] }));
-
+  it('should reject a schema that allows extra properties', async () => {
     const res = await request(app)
       .post('/api/v1/generate')
-      .send({
-        prompt: 'Define hello',
-        provider: 'mock',
-        model: 'test-model',
-        jsonFormat: 'JSON format',
-      });
+      .send({ ...validBody, jsonSchema: { ...DEFINITIONS_SCHEMA, additionalProperties: true } });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('additionalProperties must be false');
+  });
+
+  it('should return cached result if present in cache and it matches the schema', async () => {
+    vi.mocked(redisClient.get).mockResolvedValueOnce(JSON.stringify({ definitions: ['Cached 1'] }));
+
+    const res = await request(app).post('/api/v1/generate').send(validBody);
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ cached: true, definitions: ['Cached 1'] });
+    expect(res.body.data).toEqual({ definitions: ['Cached 1'] });
     expect(LLMProviderFactory.getProvider).not.toHaveBeenCalled();
   });
 
-  it('should call provider and return structured data with string jsonFormat', async () => {
-    const mockProvider: ILLMProvider = {
-      generate: vi.fn().mockResolvedValue({ definitions: ['Definition 1', 'Definition 2'] }),
-      getModelInfo: vi.fn(),
-      createBatch: vi.fn(),
-      getBatch: vi.fn(),
-    };
-    vi.mocked(LLMProviderFactory.getProvider).mockReturnValue(mockProvider);
+  it('should ask the model again when the cached result does not match the schema', async () => {
+    vi.mocked(redisClient.get).mockResolvedValueOnce(JSON.stringify({ cached: true }));
+    providerReturning(vi.fn().mockResolvedValue({ definitions: ['Fresh 1'] }));
 
-    const res = await request(app)
-      .post('/api/v1/generate')
-      .send({
-        prompt: 'Define hello',
-        provider: 'mock',
-        model: 'test-model',
-        jsonFormat: 'JSON object with definitions array of strings',
-      });
+    const res = await request(app).post('/api/v1/generate').send(validBody);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ definitions: ['Fresh 1'] });
+    expect(redisClient.set).toHaveBeenCalled();
+  });
+
+  it('should call provider and return structured data', async () => {
+    const provider = providerReturning(vi.fn().mockResolvedValue({ definitions: ['Definition 1', 'Definition 2'] }));
+
+    const res = await request(app).post('/api/v1/generate').send(validBody);
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({ definitions: ['Definition 1', 'Definition 2'] });
     expect(LLMProviderFactory.getProvider).toHaveBeenCalledWith('mock');
-    expect(mockProvider.generate).toHaveBeenCalledWith({
+    expect(provider.generate).toHaveBeenCalledWith({
       prompt: 'Define hello',
       model: 'test-model',
-      jsonFormat: 'JSON object with definitions array of strings',
+      jsonSchema: DEFINITIONS_SCHEMA,
+      serviceTier: 'standard',
     });
     expect(redisClient.set).toHaveBeenCalled();
   });
 
-  it('should call provider and return structured data with object jsonFormat', async () => {
-    const mockProvider: ILLMProvider = {
-      generate: vi.fn().mockResolvedValue({ definitions: ['Mistral def 1'] }),
-      getModelInfo: vi.fn(),
-      createBatch: vi.fn(),
-      getBatch: vi.fn(),
-    };
-    vi.mocked(LLMProviderFactory.getProvider).mockReturnValue(mockProvider);
-
-    const res = await request(app)
-      .post('/api/v1/generate')
-      .send({
-        prompt: 'Define bonjour',
-        provider: 'mistral',
-        model: 'mistral-large-latest',
-        jsonFormat: {
-          type: 'object',
-          properties: { definitions: { type: 'array', items: { type: 'string' } } },
-        },
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ definitions: ['Mistral def 1'] });
-    expect(LLMProviderFactory.getProvider).toHaveBeenCalledWith('mistral');
-    expect(redisClient.set).toHaveBeenCalled();
-  });
-
   it('should pass the service tier to the provider', async () => {
-    const mockProvider: ILLMProvider = {
-      generate: vi.fn().mockResolvedValue({ words: ['apple'] }),
-      getModelInfo: vi.fn(),
-      createBatch: vi.fn(),
-      getBatch: vi.fn(),
-    };
-    vi.mocked(LLMProviderFactory.getProvider).mockReturnValue(mockProvider);
+    const provider = providerReturning(vi.fn().mockResolvedValue({ definitions: [] }));
 
     const res = await request(app)
       .post('/api/v1/generate')
-      .send({ prompt: 'Words', provider: 'gemini', model: 'gemini-3.1-flash-lite', jsonFormat: 'words', serviceTier: 'flex' });
+      .send({ ...validBody, provider: 'gemini', model: 'gemini-3.1-flash-lite', serviceTier: 'flex' });
 
     expect(res.status).toBe(200);
-    expect(mockProvider.generate).toHaveBeenCalledWith(expect.objectContaining({ serviceTier: 'flex' }));
+    expect(provider.generate).toHaveBeenCalledWith(expect.objectContaining({ serviceTier: 'flex' }));
   });
 
   it('should reject an unknown service tier', async () => {
     const res = await request(app)
       .post('/api/v1/generate')
-      .send({ prompt: 'Words', provider: 'gemini', model: 'm', jsonFormat: 'words', serviceTier: 'cheap' });
+      .send({ ...validBody, serviceTier: 'cheap' });
 
     expect(res.status).toBe(400);
   });
 
+  it('should answer 502 INVALID_OUTPUT when the answer does not match the schema, and not cache it', async () => {
+    providerReturning(vi.fn().mockResolvedValue({ definitions: 'not an array' }));
+
+    const res = await request(app).post('/api/v1/generate').send(validBody);
+
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe('INVALID_OUTPUT');
+    expect(redisClient.set).not.toHaveBeenCalled();
+  });
+
   it('should answer 422 OUTPUT_TRUNCATED when the model hit its output limit, and not cache it', async () => {
-    const mockProvider: ILLMProvider = {
-      generate: vi.fn().mockRejectedValue(new OutputTruncatedError('gemini', 'gemini-3.1-flash-lite')),
-      getModelInfo: vi.fn(),
-      createBatch: vi.fn(),
-      getBatch: vi.fn(),
-    };
-    vi.mocked(LLMProviderFactory.getProvider).mockReturnValue(mockProvider);
+    providerReturning(vi.fn().mockRejectedValue(new OutputTruncatedError('gemini', 'gemini-3.1-flash-lite')));
 
     const res = await request(app)
       .post('/api/v1/generate')
-      .send({ prompt: 'Huge', provider: 'gemini', model: 'gemini-3.1-flash-lite', jsonFormat: 'words' });
+      .send({ ...validBody, provider: 'gemini', model: 'gemini-3.1-flash-lite' });
 
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('OUTPUT_TRUNCATED');

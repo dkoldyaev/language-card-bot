@@ -17,7 +17,7 @@ import {
   Stack,
   Text,
 } from '../../../shared/ui';
-import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../types';
+import type { PresetItem, WordDefinitionPresetItem } from '../types';
 
 interface PresetCardProps {
   preset: PresetItem;
@@ -96,11 +96,7 @@ export default function PresetCard({
     </AppButton>
   ) : null;
 
-  const definitionsOf = (item: WordDefinitionPresetItem) =>
-    item.definitions
-      ?.map((d: PresetDefinitionItem) => (typeof d === 'string' ? d : d && typeof d === 'object' && typeof d.text === 'string' ? d.text : ''))
-      .filter(Boolean)
-      .join('; ') || t('presets.noDefinitions');
+  const definitionsOf = (item: WordDefinitionPresetItem) => item.definitions.map((d) => d.text).join('; ');
 
   return (
     <>

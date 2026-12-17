@@ -1,9 +1,13 @@
+import { z } from 'zod';
 import { env } from '../../core/env';
+import { generateStructured } from '../../core/llm_client';
 import { prisma } from '../../prisma';
 
-export interface ExtractedKeywordsResponse {
-  keywordSets: string[][];
-}
+const KeywordSetsAnswerSchema = z.strictObject({
+  keywordSets: z
+    .array(z.array(z.string()))
+    .describe('List of keyword sets, where each set is an array of 1 or 2 English words for image search'),
+});
 
 export function normalizeKeywordsText(keywords: string[]): string {
   return keywords
@@ -34,44 +38,12 @@ CRITICAL INSTRUCTIONS:
 - All keywords MUST be in English, regardless of the language of the definition. Translate non-English concepts into English.
 - Output an array of arrays of strings.`;
 
-  const jsonFormat = {
-    type: 'object',
-    properties: {
-      keywordSets: {
-        type: 'array',
-        items: {
-          type: 'array',
-          items: { type: 'string' }
-        },
-        description: 'List of keyword sets, where each set is an array of 1 or 2 English words for image search',
-      },
-    },
-    required: ['keywordSets'],
-    additionalProperties: false,
-  };
-
-  const response = await fetch(env.LLM_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      prompt,
-      provider: env.LLM_PROVIDER,
-      model: env.LLM_MODEL,
-      jsonFormat,
-    }),
+  const { keywordSets } = await generateStructured(KeywordSetsAnswerSchema, prompt, {
+    provider: env.LLM_PROVIDER,
+    model: env.LLM_MODEL,
+    serviceTier: 'standard',
   });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`LLM API error (${response.status}): ${errorText}`);
-  }
-
-  const json = (await response.json()) as { data?: ExtractedKeywordsResponse; error?: string };
-  if (json.error) {
-    throw new Error(`LLM API error: ${json.error}`);
-  }
-
-  return json.data?.keywordSets || [];
+  return keywordSets;
 }
 
 export async function fetchImagesFromGenerator(keywordSets: string[][]): Promise<string[][]> {

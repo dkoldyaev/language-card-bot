@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { FreeDictionaryDefiner } from '../adapters/FreeDictionaryDefiner';
 import { LLMAdapter } from '../adapters/LLMAdapter';
 import { MockDefiner } from '../adapters/MockDefiner';
-import { DefinerFactory } from '../core/DefinerFactory';
+import { DefinitionItemSchema } from '../core/contract';
+import { DefinerFactory, freeDictionaryOptions } from '../core/DefinerFactory';
 import { env } from '../core/env';
 import type { DefinerAppType, DefinitionItem, IDefiner } from '../core/IDefiner';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
@@ -164,8 +165,9 @@ async function runHttpTest(args: ParsedArgs): Promise<DefinitionItem[]> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       language: args.language,
-      text: args.word,
+      texts: [args.word],
       definerApp: args.app,
+      llm: null,
     }),
   });
 
@@ -174,17 +176,10 @@ async function runHttpTest(args: ParsedArgs): Promise<DefinitionItem[]> {
     throw new Error(`Definer HTTP service error (${response.status}): ${errorText}`);
   }
 
-  const schema = z.object({ definitions: z.array(z.any()).optional() });
-  const jsonParse = schema.safeParse(await response.json());
-  if (!jsonParse.success) {
-    throw new Error(`Invalid response format from Definer HTTP service: ${jsonParse.error.message}`);
-  }
-  const json = jsonParse.data;
-  if (!json.definitions || !Array.isArray(json.definitions)) {
-    throw new Error(`Unexpected response format from Definer HTTP service: ${JSON.stringify(json)}`);
-  }
-
-  return json.definitions;
+  const { definitions } = z
+    .strictObject({ definitions: z.array(z.array(DefinitionItemSchema)).length(1) })
+    .parse(await response.json());
+  return definitions[0];
 }
 
 async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
@@ -193,7 +188,7 @@ async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
   if (args.app === 'mock') {
     definer = new MockDefiner();
   } else if (args.app === 'freedictionary') {
-    definer = new FreeDictionaryDefiner();
+    definer = new FreeDictionaryDefiner(freeDictionaryOptions(null));
   } else if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
     const provider = args.provider !== undefined
       ? args.provider
@@ -210,7 +205,7 @@ async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
       llmServiceUrl,
     });
   } else {
-    definer = DefinerFactory.getDefiner(args.app);
+    definer = DefinerFactory.getDefiner(args.app, null);
   }
 
   return await definer.define(args.word, args.language);

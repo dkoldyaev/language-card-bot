@@ -183,6 +183,7 @@ async function runHttpTest(args: ParsedArgs): Promise<string[]> {
       targetLanguage: args.targetLanguage,
       texts: args.texts,
       translatorApp: args.app,
+      llm: null,
     }),
   });
 
@@ -191,17 +192,10 @@ async function runHttpTest(args: ParsedArgs): Promise<string[]> {
     throw new Error(`Translator HTTP service error (${response.status}): ${errorText}`);
   }
 
-  const schema = z.object({ translations: z.array(z.any()).optional() });
-  const jsonParse = schema.safeParse(await response.json());
-  if (!jsonParse.success) {
-    throw new Error(`Invalid response format from Translator HTTP service: ${jsonParse.error.message}`);
-  }
-  const json = jsonParse.data;
-  if (!json.translations || !Array.isArray(json.translations)) {
-    throw new Error(`Unexpected response format from Translator HTTP service: ${JSON.stringify(json)}`);
-  }
-
-  return json.translations;
+  const { translations } = z
+    .strictObject({ translations: z.array(z.string()).length(args.texts.length) })
+    .parse(await response.json());
+  return translations;
 }
 
 async function runDirectTest(args: ParsedArgs): Promise<string[]> {
@@ -229,7 +223,7 @@ async function runDirectTest(args: ParsedArgs): Promise<string[]> {
       llmServiceUrl,
     });
   } else {
-    translator = TranslatorFactory.getTranslator(args.app);
+    translator = TranslatorFactory.getTranslator(args.app, null);
   }
 
   return await translator.translate(args.texts, args.sourceLanguage, args.targetLanguage);

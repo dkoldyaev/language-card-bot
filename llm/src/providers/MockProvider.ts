@@ -27,78 +27,150 @@ interface MockBatchEntry {
 const mockBatches = new Map<string, MockBatchEntry>();
 let nextMockBatchSeq = 0;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+type Schema = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Schema {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface SingleRequestDictionarySchemaInfo {
-  isDictionaryFormat: boolean;
-  minDefinitions: number;
-  maxDefinitions: number;
-  targetLanguages: string[];
+function propertiesOf(schema: unknown): Schema {
+  return isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
 }
 
-/**
- * Inspects `jsonFormat` to detect single-request preset dictionary generation:
- * `{ properties: { words: { items: { properties: { word, definitions: { items: { properties: { text, translations } } } } } } } }`
- */
-function inspectDictionaryFormat(
-  jsonFormat: GenerateOptions['jsonFormat'],
-  prompt: string
-): SingleRequestDictionarySchemaInfo {
-  let parsed: unknown = jsonFormat;
-  if (typeof jsonFormat === 'string') {
-    try {
-      parsed = JSON.parse(jsonFormat);
-    } catch {
-      parsed = null;
-    }
-  }
-  if (!isRecord(parsed) || !isRecord(parsed.properties) || !isRecord(parsed.properties.words)) {
-    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
-  }
-  const wordsSchema = parsed.properties.words;
-  const wordItem = isRecord(wordsSchema.items) ? wordsSchema.items : undefined;
-  const wordProps = wordItem && isRecord(wordItem.properties) ? wordItem.properties : undefined;
-  const defsSchema = wordProps && isRecord(wordProps.definitions) ? wordProps.definitions : undefined;
-  if (!defsSchema) {
-    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
-  }
+function itemsOf(schema: unknown): unknown {
+  return isRecord(schema) ? schema.items : undefined;
+}
 
-  const defItem = isRecord(defsSchema.items) ? defsSchema.items : undefined;
-  const defProps = defItem && isRecord(defItem.properties) ? defItem.properties : undefined;
-  if (!defProps || !('text' in defProps) || !('translations' in defProps)) {
-    return { isDictionaryFormat: false, minDefinitions: 1, maxDefinitions: 2, targetLanguages: [] };
-  }
+/** Property names of an object schema, sorted, joined: a fingerprint of its shape. */
+function shapeOf(schema: unknown): string {
+  return Object.keys(propertiesOf(schema)).sort().join(',');
+}
 
-  let promptMin: number | undefined;
-  const betweenMatch = prompt.match(/between\s+(\d+)\s+and\s+(\d+)\s+definition/i);
-  const exactOrAtLeastMatch = prompt.match(/(?:exactly|at least)\s+(\d+)\s+definition/i);
-  if (betweenMatch) {
-    promptMin = parseInt(betweenMatch[1], 10);
-  } else if (exactOrAtLeastMatch) {
-    promptMin = parseInt(exactOrAtLeastMatch[1], 10);
+/** A minimal value that matches a strict schema, for schemas the mock has no special answer for. */
+function valueFromSchema(schema: unknown): unknown {
+  if (!isRecord(schema)) return null;
+  if (Array.isArray(schema.anyOf)) return valueFromSchema(schema.anyOf[0]);
+  if (Array.isArray(schema.enum)) return schema.enum[0];
+  switch (schema.type) {
+    case 'object':
+      return Object.fromEntries(Object.entries(propertiesOf(schema)).map(([key, prop]) => [key, valueFromSchema(prop)]));
+    case 'array':
+      return [valueFromSchema(schema.items)];
+    case 'string':
+      return 'mock';
+    case 'number':
+    case 'integer':
+      return 1;
+    case 'boolean':
+      return true;
+    default:
+      return null;
   }
+}
 
-  const rawMin = typeof defsSchema.minItems === 'number' && defsSchema.minItems >= 1 ? defsSchema.minItems : promptMin;
-  const rawMax = typeof defsSchema.maxItems === 'number' && defsSchema.maxItems >= 1 ? defsSchema.maxItems : undefined;
-  const minDefinitions = rawMin ?? 1;
-  const maxDefinitions = rawMax ?? Math.max(minDefinitions, 2);
+function maskWord(text: string, word: string): string {
+  if (!word) return text;
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(?<=^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'gui'), '***');
+}
 
-  const translationsSchema = isRecord(defProps.translations) ? defProps.translations : undefined;
-  let targetLanguages: string[] = [];
-  if (translationsSchema && Array.isArray(translationsSchema.required)) {
-    targetLanguages = translationsSchema.required.filter((l): l is string => typeof l === 'string');
-  } else if (translationsSchema && isRecord(translationsSchema.properties)) {
-    targetLanguages = Object.keys(translationsSchema.properties);
-  }
+/** The JSON value that follows `marker` in the prompt. */
+function jsonAfter(prompt: string, marker: RegExp): unknown {
+  const match = prompt.match(marker);
+  if (!match) throw new Error(`Mock LLM: the prompt has no ${marker} block`);
+  return JSON.parse(match[1]);
+}
+
+/** Single-request dictionary: words with masked definitions and their translations. */
+function mockDictionary(schema: unknown, prompt: string, batchExcluded: Set<string> | undefined): unknown {
+  const definitionsSchema = propertiesOf(itemsOf(propertiesOf(schema).words)).definitions;
+  const translationsSchema = propertiesOf(itemsOf(definitionsSchema)).translations;
+  const languages = Object.keys(propertiesOf(translationsSchema));
+  const maxItems = isRecord(definitionsSchema) && typeof definitionsSchema.maxItems === 'number' ? definitionsSchema.maxItems : 2;
+  // minItems is asked for in the prompt only: "between 2 and 3 definition(s)", "exactly 2", "at least 2"
+  const minMatch = prompt.match(/(?:between|exactly|at least)\s+(\d+)\s+(?:and\s+\d+\s+)?definition/i);
+  const count = Math.min(maxItems, minMatch ? parseInt(minMatch[1], 10) : 1);
 
   return {
-    isDictionaryFormat: true,
-    minDefinitions,
-    maxDefinitions,
-    targetLanguages,
+    words: selectUniqueMockWords(prompt, batchExcluded).map((word) => ({
+      word,
+      definitions: Array.from({ length: count }, (_, i) => ({
+        text: `A clear mock explanation #${i + 1} describing *** in everyday context`,
+        translations: Object.fromEntries(languages.map((lang) => [lang, `[${lang}] Mock translation #${i + 1} for ***`])),
+      })),
+    })),
   };
+}
+
+/** Definer: definitions of the words listed as `[1] "word"` lines. */
+function mockDefinitions(prompt: string, model: string): unknown {
+  const words = [...prompt.matchAll(/^\[(\d+)\] "(.*)"$/gm)].map((m) => ({ index: parseInt(m[1], 10), word: m[2] }));
+  return {
+    words: words.map(({ index, word }) => ({
+      index,
+      word,
+      definitions: [1, 2].map((n) => ({
+        text: `[Mock LLM: ${model}] Definition ${n}`,
+        partOfSpeech: 'noun',
+        tags: [],
+        levels: ['A1'],
+      })),
+    })),
+  };
+}
+
+/** Definer (FreeDictionary): CEFR levels and tags of the definitions listed under `Word [1] "word":`. */
+function mockDefinitionLevels(prompt: string): unknown {
+  const blocks = prompt.split(/^Word \[(\d+)\] "[^"]*":$/m);
+  const words: Array<{ wordIndex: number; definitionsByIndex: Array<{ definitionIndex: number; tags: string[]; levels: string[] }> }> = [];
+  for (let i = 1; i < blocks.length; i += 2) {
+    const definitionIndexes = [...blocks[i + 1].matchAll(/^\s+(\d+)\. /gm)].map((m) => parseInt(m[1], 10));
+    words.push({
+      wordIndex: parseInt(blocks[i], 10),
+      definitionsByIndex: definitionIndexes.map((definitionIndex) => ({ definitionIndex, tags: [], levels: ['A1'] })),
+    });
+  }
+  return { words };
+}
+
+/** Preset filter: keeps every definition, masking the word; an all-mask definition is rewritten. */
+function mockFilteredDefinitions(prompt: string, model: string): unknown {
+  const items = jsonAfter(prompt, /evaluate the following definitions for the words:\s*(\[[\s\S]*?\])\n\nTasks:/i) as Array<{
+    word: string;
+    definitions: string[];
+  }>;
+  return {
+    results: items.map(({ word, definitions }) => ({
+      word,
+      filteredDefinitions: definitions.map((definition) => {
+        const masked = maskWord(definition, word);
+        return masked.replace(/\*\*\*/g, '').trim().length > 0 ? masked : `A mock learner definition explaining *** (${model})`;
+      }),
+    })),
+  };
+}
+
+/** Translator: the texts listed after `Texts:`, marked as translated. */
+function mockTranslations(prompt: string, model: string): unknown {
+  const texts = jsonAfter(prompt, /Texts:\s*\n(\[[\s\S]*\])/i) as string[];
+  return { translations: texts.map((text) => `[Mock LLM: ${model}] ${text}`) };
+}
+
+/** Image keywords: English words of the definition, the target word first, one per set. */
+function mockKeywordSets(prompt: string): unknown {
+  const targetMatch = prompt.match(/target word "([^"]+)"/i);
+  const rawTarget = targetMatch ? targetMatch[1].toLowerCase() : '';
+  const target = /^[a-z0-9\s-]+$/.test(rawTarget) ? rawTarget : '';
+  const definitionMatch = prompt.match(/definition:\s*\n"([^"]+)"/i);
+  const definition = definitionMatch ? definitionMatch[1] : '';
+  const tokens = definition
+    .replace(/[^a-zA-Z0-9\s-]/g, '')
+    .split(/\s+/)
+    .map((w) => w.toLowerCase())
+    .filter((w) => w.length > 3)
+    .slice(0, 3);
+  const keywords = target ? [target, ...tokens.filter((w) => w !== target)] : tokens;
+  return { keywordSets: (keywords.length > 0 ? keywords : ['image', 'card']).map((k) => [k]) };
 }
 
 function selectUniqueMockWords(prompt: string, batchExcluded?: Set<string>): string[] {
@@ -145,7 +217,7 @@ export class MockProvider implements ILLMProvider {
   private timeout: number;
 
   constructor() {
-    this.timeout = env.MOCK_TIMEOUT ? parseInt(env.MOCK_TIMEOUT, 10) : 0;
+    this.timeout = env.MOCK_TIMEOUT;
   }
 
   async getModelInfo(_model: string): Promise<ModelInfo> {
@@ -191,7 +263,7 @@ export class MockProvider implements ILLMProvider {
     const results: BatchRequestResult[] = [];
     for (const request of entry.requests) {
       try {
-        const data = await this.generateWithExclusions({ ...request, model: entry.model }, batchExcluded);
+        const data = await this.generateWithExclusions({ ...request, model: entry.model, serviceTier: 'standard' }, batchExcluded);
         results.push({ data });
       } catch (err: unknown) {
         results.push({ error: err instanceof Error ? err.message : String(err) });
@@ -205,187 +277,35 @@ export class MockProvider implements ILLMProvider {
     return this.generateWithExclusions(options);
   }
 
+  /** Answers the way the real models do: strictly in the requested schema. The task is told by the schema's shape. */
   private async generateWithExclusions(options: GenerateOptions, batchExcluded?: Set<string>): Promise<unknown> {
     if (this.timeout > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.timeout));
     }
 
-    // Single-request / Batch API dictionary schema (words with masked definitions and translations map)
-    const dictInfo = inspectDictionaryFormat(options.jsonFormat, options.prompt);
-    if (dictInfo.isDictionaryFormat) {
-      const words = selectUniqueMockWords(options.prompt, batchExcluded);
-      const definitionsPerWord = Math.min(dictInfo.maxDefinitions, Math.max(dictInfo.minDefinitions, 1));
-      let langs = dictInfo.targetLanguages;
-      if (langs.length === 0) {
-        const promptLangMatch = options.prompt.match(/each of these languages:\s*([^.\n]+)/i);
-        if (promptLangMatch) {
-          langs = promptLangMatch[1]
-            .split(',')
-            .map((l) => l.trim().toLowerCase())
-            .filter((l) => l.length > 0);
+    const { jsonSchema, prompt, model } = options;
+    const words = propertiesOf(jsonSchema).words;
+    switch (shapeOf(jsonSchema)) {
+      case 'words': {
+        const item = itemsOf(words);
+        if (isRecord(item) && item.type === 'string') return { words: selectUniqueMockWords(prompt, batchExcluded) };
+        switch (shapeOf(item)) {
+          case 'definitions,word':
+            return mockDictionary(jsonSchema, prompt, batchExcluded);
+          case 'definitions,index,word':
+            return mockDefinitions(prompt, model);
+          case 'definitionsByIndex,wordIndex':
+            return mockDefinitionLevels(prompt);
         }
+        break;
       }
-
-      return {
-        words: words.map((word) => ({
-          word,
-          definitions: Array.from({ length: definitionsPerWord }, (_, defIdx) => {
-            const text = `A clear mock explanation #${defIdx + 1} describing *** in everyday context`;
-            const translations = Object.fromEntries(
-              langs.map((lang) => [lang, `[${lang}] Mock translation #${defIdx + 1} for ***`])
-            );
-            return { text, translations };
-          }),
-        })),
-      };
+      case 'results':
+        return mockFilteredDefinitions(prompt, model);
+      case 'translations':
+        return mockTranslations(prompt, model);
+      case 'keywordSets':
+        return mockKeywordSets(prompt);
     }
-
-    const formatStr = typeof options.jsonFormat === 'string'
-      ? options.jsonFormat
-      : JSON.stringify(options.jsonFormat);
-
-    // If schema specifies keywords, return extracted keywords (MUST be English, target word first)
-    if (formatStr.includes('keywords')) {
-      const wordMatch = options.prompt.match(/target word[:\s]+"([^"]+)"/i);
-      const rawTargetWord = wordMatch ? wordMatch[1].trim().toLowerCase() : '';
-      const targetWord = /^[a-zA-Z0-9\s-]+$/.test(rawTargetWord) ? rawTargetWord : '';
-
-      const match = options.prompt.match(/definition[:\s]*\n?"([^"]+)"/i) || options.prompt.match(/"([^"]+)"/);
-      const text = match ? match[1] : options.prompt;
-      // Filter strictly English ASCII words
-      let englishTokens = text
-        .replace(/[^a-zA-Z0-9\s-]/g, '')
-        .split(/\s+/)
-        .map((w) => w.trim().toLowerCase())
-        .filter((w) => w.length > 3 && /^[a-zA-Z0-9\s-]+$/.test(w))
-        .slice(0, 3);
-
-      if (targetWord) {
-        englishTokens = [targetWord, ...englishTokens.filter((w) => w !== targetWord)];
-      }
-
-      return {
-        keywords: englishTokens.length > 0 ? englishTokens : ['image', 'card'],
-      };
-    }
-
-    // If schema specifies filteredDefinitions (batch or single), return filtered definitions
-    if (formatStr.includes('filteredDefinitions')) {
-      // Batch filter format: { properties: { results: { items: { properties: { word, filteredDefinitions } } } } }
-      if (formatStr.includes('"results"')) {
-        const arrayMatch = options.prompt.match(/evaluate the following definitions for the words:\s*(\[[\s\S]*?\])\n\nTasks:/i);
-        if (arrayMatch) {
-          try {
-            const parsedItems = JSON.parse(arrayMatch[1]) as Array<{ word?: string; definitions?: string[] }>;
-            if (Array.isArray(parsedItems)) {
-              return {
-                results: parsedItems.map((item) => {
-                  const w = String(item.word ?? '').trim();
-                  const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                  const regex = escaped
-                    ? new RegExp(`(?<=^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'gui')
-                    : null;
-                  const rawDefs = Array.isArray(item.definitions) && item.definitions.length > 0
-                    ? item.definitions
-                    : [`[Mock LLM: ${options.model}] Definition for ${w}`];
-                  return {
-                    word: w,
-                    filteredDefinitions: rawDefs.map((d) => {
-                      const masked = regex ? String(d).replace(regex, '***') : String(d);
-                      return masked.replace(/\*\*\*/g, '').trim().length > 0
-                        ? masked
-                        : `A mock learner definition explaining *** (${options.model})`;
-                    }),
-                  };
-                }),
-              };
-            }
-          } catch {
-            // fall through to single-word handling
-          }
-        }
-      }
-
-      const wordMatch = options.prompt.match(/Target word:\s*"([^"]+)"/i) || options.prompt.match(/word\s+"([^"]+)"/i);
-      const targetWord = wordMatch ? wordMatch[1].trim() : '';
-
-      const maskFn = (str: string) => {
-        if (!targetWord) return str;
-        const escaped = targetWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(`(?<=^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'gui');
-        return str.replace(regex, '***');
-      };
-
-      const match = options.prompt.match(/\[[\s\S]*?\]/);
-      if (match) {
-        try {
-          const parsed = JSON.parse(match[0]);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return {
-              filteredDefinitions: parsed.map((d: unknown) => maskFn(String(d))),
-            };
-          }
-        } catch {
-          // fallback
-        }
-      }
-      return {
-        filteredDefinitions: [
-          maskFn(`[Mock LLM: ${options.model}] Definition 1`),
-        ],
-      };
-    }
-
-    // If schema specifies words, return words array
-    if (formatStr.includes('words')) {
-      return { words: selectUniqueMockWords(options.prompt, batchExcluded) };
-    }
-
-    // If schema specifies definitions, return definitions
-    if (formatStr.includes('definitions')) {
-      return {
-        definitions: [
-          `[Mock LLM: ${options.model}] Definition 1 for prompt`,
-          `[Mock LLM: ${options.model}] Definition 2 for prompt`,
-        ],
-      };
-    }
-
-    // If schema specifies translations array, return translations array
-    if (formatStr.includes('translations')) {
-      const match = options.prompt.match(/Texts:\s*\n(\[[\s\S]*?\])/i) || options.prompt.match(/(\[[\s\S]*?\])/);
-      if (match) {
-        try {
-          const parsed = JSON.parse(match[1]);
-          if (Array.isArray(parsed)) {
-            return {
-              translations: parsed.map((t: unknown) => `[Mock LLM: ${options.model}] ${String(t)}`),
-            };
-          }
-        } catch {
-          // fallback
-        }
-      }
-      return {
-        translations: [`[Mock LLM: ${options.model}] Translation`],
-      };
-    }
-
-    // If schema specifies translatedText or translation, return translated text
-    if (formatStr.includes('translatedText') || formatStr.includes('translation')) {
-      const match = options.prompt.match(/Text:\s*\n"([^"]+)"/) || options.prompt.match(/"([^"]+)"/);
-      const text = match ? match[1] : 'text';
-      return {
-        translatedText: `[Mock LLM: ${options.model}] ${text}`,
-      };
-    }
-
-    // Generic mock response
-    return {
-      mock: true,
-      model: options.model,
-      prompt: options.prompt,
-      message: 'Mock response matching format',
-    };
+    return valueFromSchema(jsonSchema);
   }
 }

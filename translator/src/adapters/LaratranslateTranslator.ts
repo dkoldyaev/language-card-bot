@@ -8,8 +8,8 @@ export class LaratranslateTranslator implements ITranslator {
   private lara: Translator;
 
   constructor() {
-    const accessKeyId = env.LARA_ACCESS_KEY_ID || '';
-    const accessKeySecret = env.LARA_ACCESS_KEY_SECRET || '';
+    const accessKeyId = env.LARA_ACCESS_KEY_ID;
+    const accessKeySecret = env.LARA_ACCESS_KEY_SECRET;
 
     const credentials = new Credentials(accessKeyId, accessKeySecret);
     this.lara = new Translator(credentials);

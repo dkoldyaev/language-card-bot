@@ -7,7 +7,7 @@ export class GoogleTranslator implements ITranslator {
   private apiKey: string;
 
   constructor() {
-    this.apiKey = env.GOOGLE_TRANSLATE_API_KEY || '';
+    this.apiKey = env.GOOGLE_TRANSLATE_API_KEY;
   }
 
   async translate(texts: string[], sourceLang: LanguageCode, targetLang: LanguageCode): Promise<string[]> {

@@ -183,7 +183,6 @@ const fr = {
   'presets.previewLangInfo': 'Langue : {{lang}} • Nombre total de mots : {{count}}',
   'presets.closeBtn': 'Fermer',
   'presets.addThisPresetBtn': 'Ajouter ce préréglage',
-  'presets.noDefinitions': 'Aucune définition',
 
   // Presets Page
   'presets.catalogTitle': 'Catalogue de préréglages',

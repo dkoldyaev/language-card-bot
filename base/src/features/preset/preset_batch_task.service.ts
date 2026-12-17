@@ -1,5 +1,6 @@
 import type { PresetGenerationTask, Prisma } from '@prisma/client';
 import { env } from '../../core/env';
+import { createLlmBatch, fetchModelOutputTokenLimit, getLlmBatchStatus } from '../../core/llm_client';
 import { prisma } from '../../prisma';
 import type { LanguageCode } from '../../types/language';
 import {
@@ -13,17 +14,14 @@ import {
   formatLlmSpec,
   type PresetDto,
   type PresetGenerationOverrides,
+  type PresetWordItem,
 } from './preset.type';
 import {
   buildDictionaryRequest,
-  createLlmBatch,
   describePresetServices,
-  fetchModelOutputTokenLimit,
   finalizePreset,
-  getLlmBatchStatus,
   loadExistingPresetForUpdate,
   MAX_CONSECUTIVE_BATCH_STATUS_ERRORS,
-  type PresetWordItem,
   parseDictionaryEntries,
   planDictionaryRequests,
   resolvePresetServices,
@@ -452,29 +450,29 @@ export async function processPollPresetBatch(
 
   let acceptedInRound = 0;
   for (const entry of entries) {
-    const normalized = entry.word.trim().toLowerCase();
-    if (!normalized) continue;
+    // Entry words are lowercase and non-empty: parseDictionaryEntries guarantees it
+    const { word } = entry;
 
     const alreadyExcluded =
-      existingSet.has(normalized) ||
-      callerExcludedSet.has(normalized) ||
-      globalExcludedSet.has(normalized) ||
-      runCollectedSet.has(normalized) ||
-      levelCollectedSet.has(normalized);
+      existingSet.has(word) ||
+      callerExcludedSet.has(word) ||
+      globalExcludedSet.has(word) ||
+      runCollectedSet.has(word) ||
+      levelCollectedSet.has(word);
 
-    globalExcludedSet.add(normalized);
+    globalExcludedSet.add(word);
 
     if (alreadyExcluded) {
-      log(`[Task #${task.id}] [${levelLabel}] Word "${normalized}" already excluded or collected. Discarding.`);
+      log(`[Task #${task.id}] [${levelLabel}] Word "${word}" already excluded or collected. Discarding.`);
       continue;
     }
 
     if (state.levelCollected.length < options.wordsCount) {
-      state.levelCollected.push({ word: normalized, definitions: entry.definitions });
-      levelCollectedSet.add(normalized);
+      state.levelCollected.push({ word, definitions: entry.definitions });
+      levelCollectedSet.add(word);
       acceptedInRound++;
       log(
-        `[Task #${task.id}] [${levelLabel}] Word "${normalized}" accepted with ${entry.definitions.length} definition(s) ` +
+        `[Task #${task.id}] [${levelLabel}] Word "${word}" accepted with ${entry.definitions.length} definition(s) ` +
           `(${state.levelCollected.length}/${options.wordsCount}).`
       );
     }

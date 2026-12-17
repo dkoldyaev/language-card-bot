@@ -18,9 +18,6 @@ export class PixabayImageAdapter implements IImageGenerator {
   private readonly apiKey: string;
 
   constructor() {
-    if (!env.PIXABAY_API_KEY || env.PIXABAY_API_KEY.trim() === '') {
-      throw new Error('PIXABAY_API_KEY is required for PixabayImageAdapter');
-    }
     this.apiKey = env.PIXABAY_API_KEY;
   }
 

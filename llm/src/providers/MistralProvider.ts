@@ -6,51 +6,35 @@ import {
   type BatchRequestInput,
   type BatchRequestResult,
   type BatchStatus,
-  formatToString,
   type GenerateOptions,
   type ILLMProvider,
+  type JsonSchema,
   type ModelInfo,
   OutputTruncatedError,
   parseJsonContent,
-  toStrictJsonSchema,
 } from '../core/ILLMProvider';
 
-function chatMessages(prompt: string, jsonFormat: GenerateOptions['jsonFormat']) {
-  const systemPrompt = `You must provide your response strictly as valid JSON matching the following schema/description:\n${formatToString(jsonFormat)}\nDo not return any extra explanation, markdown code blocks, or text outside the JSON.`;
+function chatMessages(prompt: string, jsonSchema: JsonSchema) {
+  const systemPrompt = `You must provide your response strictly as valid JSON matching the following JSON Schema:\n${JSON.stringify(jsonSchema, null, 2)}\nDo not return any extra explanation, markdown code blocks, or text outside the JSON.`;
   return [
     { role: 'system' as const, content: systemPrompt },
     { role: 'user' as const, content: prompt },
   ];
 }
 
-function buildSdkResponseFormat(jsonFormat: GenerateOptions['jsonFormat']): ResponseFormat {
-  const strictSchema = toStrictJsonSchema(jsonFormat);
-  if (strictSchema) {
-    return {
-      type: 'json_schema',
-      jsonSchema: {
-        name: 'structured_response',
-        strict: true,
-        schemaDefinition: strictSchema,
-      },
-    };
-  }
-  return { type: 'json_object' };
+function buildSdkResponseFormat(jsonSchema: JsonSchema): ResponseFormat {
+  return {
+    type: 'json_schema',
+    jsonSchema: { name: 'structured_response', strict: true, schemaDefinition: jsonSchema },
+  };
 }
 
-function buildBatchRawResponseFormat(jsonFormat: GenerateOptions['jsonFormat']): Record<string, unknown> {
-  const strictSchema = toStrictJsonSchema(jsonFormat);
-  if (strictSchema) {
-    return {
-      type: 'json_schema',
-      json_schema: {
-        name: 'structured_response',
-        strict: true,
-        schema: strictSchema,
-      },
-    };
-  }
-  return { type: 'json_object' };
+/** The batch endpoint takes the raw REST body, so the response format is spelled in snake_case. */
+function buildBatchRawResponseFormat(jsonSchema: JsonSchema): Record<string, unknown> {
+  return {
+    type: 'json_schema',
+    json_schema: { name: 'structured_response', strict: true, schema: jsonSchema },
+  };
 }
 
 /** One line of a Mistral batch output: a chat completion response for one request. */
@@ -79,9 +63,6 @@ export class MistralProvider implements ILLMProvider {
 
   constructor() {
     const apiKey = env.MISTRAL_API_KEY;
-    if (!apiKey) {
-      throw new Error('MISTRAL_API_KEY is not defined in the environment.');
-    }
     this.client = new Mistral({ apiKey });
   }
 
@@ -92,7 +73,7 @@ export class MistralProvider implements ILLMProvider {
     if (typeof choice?.content !== 'string') {
       throw new Error('Unexpected response format from Mistral API');
     }
-    return parseJsonContent('mistral', choice.content);
+    return parseJsonContent('mistral', model, choice.content);
   }
 
   async generate(options: GenerateOptions): Promise<unknown> {
@@ -102,8 +83,8 @@ export class MistralProvider implements ILLMProvider {
 
     const response = await this.client.chat.complete({
       model: options.model,
-      messages: chatMessages(options.prompt, options.jsonFormat),
-      responseFormat: buildSdkResponseFormat(options.jsonFormat),
+      messages: chatMessages(options.prompt, options.jsonSchema),
+      responseFormat: buildSdkResponseFormat(options.jsonSchema),
     });
 
     const choice = response.choices?.[0];
@@ -129,8 +110,8 @@ export class MistralProvider implements ILLMProvider {
       requests: requests.map((request, index) => ({
         customId: String(index),
         body: {
-          messages: chatMessages(request.prompt, request.jsonFormat),
-          response_format: buildBatchRawResponseFormat(request.jsonFormat),
+          messages: chatMessages(request.prompt, request.jsonSchema),
+          response_format: buildBatchRawResponseFormat(request.jsonSchema),
         },
       })),
     });

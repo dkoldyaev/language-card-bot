@@ -3,6 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../index';
 import { resetMockBatches } from '../providers/MockProvider';
 
+const WORDS_SCHEMA = {
+  type: 'object',
+  properties: { words: { type: 'array', items: { type: 'string' } } },
+  required: ['words'],
+  additionalProperties: false,
+};
+
 describe('/api/v1/batches (MockProvider async emulation)', () => {
   beforeEach(() => {
     resetMockBatches();
@@ -15,8 +22,8 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
         provider: 'mock',
         model: 'mock',
         requests: [
-          { prompt: 'Generate a list of exactly 2 unique words', jsonFormat: 'words' },
-          { prompt: 'Generate a list of exactly 3 common unique words', jsonFormat: 'words' },
+          { prompt: 'Generate a list of exactly 2 unique words', jsonSchema: WORDS_SCHEMA },
+          { prompt: 'Generate a list of exactly 3 common unique words', jsonSchema: WORDS_SCHEMA },
         ],
       });
     expect(created.status).toBe(201);
@@ -42,7 +49,7 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
   });
 
   it('generates valid single-request dictionary entries with masked definitions and target translations', async () => {
-    const dictionaryJsonFormat = {
+    const dictionarySchema = {
       type: 'object',
       properties: {
         words: {
@@ -53,7 +60,6 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
               word: { type: 'string' },
               definitions: {
                 type: 'array',
-                minItems: 2,
                 maxItems: 2,
                 items: {
                   type: 'object',
@@ -63,17 +69,21 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
                       type: 'object',
                       properties: { ru: { type: 'string' }, es: { type: 'string' } },
                       required: ['ru', 'es'],
+                      additionalProperties: false,
                     },
                   },
                   required: ['text', 'translations'],
+                  additionalProperties: false,
                 },
               },
             },
             required: ['word', 'definitions'],
+            additionalProperties: false,
           },
         },
       },
       required: ['words'],
+      additionalProperties: false,
     };
 
     const created = await request(app)
@@ -84,8 +94,8 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
         requests: [
           {
             prompt:
-              'Build a learner\'s dictionary of exactly 4 common unique words in language "en". Do not include any of the following words: apple, banana.',
-            jsonFormat: dictionaryJsonFormat,
+              'Build a learner\'s dictionary of exactly 4 common unique words in language "en". Do not include any of the following words: apple, banana.\n2. Give exactly 2 definition(s)',
+            jsonSchema: dictionarySchema,
           },
         ],
       });
@@ -118,6 +128,14 @@ describe('/api/v1/batches (MockProvider async emulation)', () => {
     const res = await request(app).get('/api/v1/batches/unknown-id').query({ provider: 'mock' });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ state: 'failed', error: 'Unknown mock batch unknown-id' });
+  });
+
+  it('rejects a request with a non-strict schema', async () => {
+    const res = await request(app)
+      .post('/api/v1/batches')
+      .send({ provider: 'mock', model: 'mock', requests: [{ prompt: 'p', jsonSchema: { type: 'object', properties: {} } }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('INVALID_REQUEST');
   });
 
   it('rejects an empty batch', async () => {

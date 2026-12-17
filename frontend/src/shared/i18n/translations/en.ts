@@ -209,7 +209,6 @@ const en = {
   'presets.previewLangInfo': 'Language: {{lang}} • Total words: {{count}}',
   'presets.closeBtn': 'Close',
   'presets.addThisPresetBtn': 'Add this Preset',
-  'presets.noDefinitions': 'No definition',
 
   // Presets Page
   'presets.catalogTitle': 'Presets Catalog',

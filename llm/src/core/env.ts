@@ -4,11 +4,11 @@ import { z } from 'zod';
 dotenv.config();
 
 const envSchema = z.object({
-  PORT: z.string(),
-  MISTRAL_API_KEY: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
-  MOCK_TIMEOUT: z.string().optional(),
-  CACHE_URL: z.string(),
+  PORT: z.string().min(1),
+  MISTRAL_API_KEY: z.string().min(1),
+  GEMINI_API_KEY: z.string().min(1),
+  MOCK_TIMEOUT: z.string().regex(/^\d+$/).transform(Number),
+  CACHE_URL: z.string().min(1),
   // Timeout of one Gemini request; Flex requests may queue for up to ~15 minutes
   GEMINI_REQUEST_TIMEOUT_MS: z.string().regex(/^\d+$/).transform(Number),
   // Attempts per Gemini request, including the first; retried on 408/429/5xx (Flex is shed under load)

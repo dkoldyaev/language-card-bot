@@ -1,35 +1,48 @@
 /// <reference types="vitest" />
 import react from '@vitejs/plugin-react'
+import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-// https://vite.dev/config/
-const allowedHosts = (process.env.ALLOWED_HOSTS || process.env.BASE_DOMAIN)?.split(',')
+/** Port and allowed hosts are needed only to serve the app; vitest and `vite build` run without them. */
+function serverOptions(mode: string) {
+  // Process env (docker) takes priority over frontend/.env (local runs).
+  const env = loadEnv(mode, process.cwd(), '')
+  const port = env.FRONTEND_PORT
+  const allowedHosts = env.ALLOWED_HOSTS
+  if (!port || !/^\d+$/.test(port)) {
+    throw new Error(`FRONTEND_PORT must be a port number, got "${port}"`)
+  }
+  if (!allowedHosts) {
+    throw new Error('ALLOWED_HOSTS is required')
+  }
+  return {
+    host: true,
+    port: Number(port),
+    allowedHosts: allowedHosts.split(','),
+  }
+}
 
-export default defineConfig({
+// https://vite.dev/config/
+export default defineConfig(({ command, mode, isPreview }) => {
+  const serves = (command === 'serve' && mode !== 'test') || isPreview === true
+  const server = serves ? serverOptions(mode) : undefined
+  return {
     plugins: [
       react(),
     ],
-    server: {
-      host: true,
-      port: Number(process.env.FRONTEND_PORT),
-      allowedHosts: allowedHosts ? [...allowedHosts] : undefined,
+    server: server && {
+      ...server,
       watch: {
         usePolling: true,
       },
     },
-    preview: {
-      host: true,
-      port: Number(process.env.FRONTEND_PORT),
-      allowedHosts: allowedHosts ? [...allowedHosts] : undefined,
+    preview: server,
+    test: {
+      globals: true,
+      testTimeout: 30000,
+      environment: 'jsdom',
+      setupFiles: './src/app/setupTests.ts',
+      include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     },
-    define: {
-      'import.meta.env.FRONTEND_BASE_DOMAIN': JSON.stringify(process.env.FRONTEND_BASE_DOMAIN || ''),
-    },
-  test: {
-    globals: true,
-    testTimeout: 30000,
-    environment: 'jsdom',
-    setupFiles: './src/app/setupTests.ts',
-    include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
-  },
+  }
 })

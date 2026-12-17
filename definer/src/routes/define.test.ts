@@ -44,7 +44,7 @@ describe('POST /api/v1/define', () => {
       .send({});
       
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid request data');
+    expect(res.body.error).toBe('INVALID_REQUEST');
   });
 
   it('should return definitions when using mock provider directly via API', async () => {
@@ -72,15 +72,16 @@ describe('POST /api/v1/define', () => {
     const res = await request(app)
       .post('/api/v1/define')
       .send({
-        text: 'hello',
+        texts: ['hello'],
         language: 'en',
-        definerApp: 'mock'
+        definerApp: 'mock',
+        llm: null,
       });
       
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('definitions');
     expect(Array.isArray(res.body.definitions)).toBe(true);
-    expect(res.body.definitions).toEqual([
+    expect(res.body.definitions).toEqual([[
       {
         text: '[Mock] Definition 1',
         partOfSpeech: 'noun',
@@ -93,9 +94,9 @@ describe('POST /api/v1/define', () => {
         tags: ['slang'],
         levels: ['B1'],
       },
-    ]);
+    ]]);
     
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock', undefined);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock', null);
     expect(mockDefiner.defineBatch).toHaveBeenCalledWith(['hello'], 'en');
   });
 
@@ -129,6 +130,7 @@ describe('POST /api/v1/define', () => {
         texts: ['word1', 'word2'],
         language: 'en',
         definerApp: 'mock',
+        llm: null,
       });
 
     expect(res.status).toBe(200);
@@ -158,17 +160,18 @@ describe('POST /api/v1/define', () => {
     const res = await request(app)
       .post('/api/v1/define')
       .send({
-        text: 'bonjour',
+        texts: ['bonjour'],
         language: 'fr',
-        definerApp: 'mistral'
+        definerApp: 'mistral',
+        llm: null,
       });
       
     expect(res.status).toBe(200);
     expect(res.body.definitions).toHaveLength(1);
-    expect(res.body.definitions[0].text).toBe('Mistral Definition 1');
-    expect(res.body.definitions[0].levels).toEqual(['C1']);
+    expect(res.body.definitions[0][0].text).toBe('Mistral Definition 1');
+    expect(res.body.definitions[0][0].levels).toEqual(['C1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral', undefined);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral', null);
     expect(mistralMock.defineBatch).toHaveBeenCalledWith(['bonjour'], 'fr');
   });
 
@@ -191,17 +194,18 @@ describe('POST /api/v1/define', () => {
     const res = await request(app)
       .post('/api/v1/define')
       .send({
-        text: 'hola',
+        texts: ['hola'],
         language: 'es',
-        definerApp: 'gemini'
+        definerApp: 'gemini',
+        llm: null,
       });
       
     expect(res.status).toBe(200);
     expect(res.body.definitions).toHaveLength(1);
-    expect(res.body.definitions[0].text).toBe('Gemini Definition 1');
-    expect(res.body.definitions[0].partOfSpeech).toBe('adjective');
+    expect(res.body.definitions[0][0].text).toBe('Gemini Definition 1');
+    expect(res.body.definitions[0][0].partOfSpeech).toBe('adjective');
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini', undefined);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini', null);
     expect(geminiMock.defineBatch).toHaveBeenCalledWith(['hola'], 'es');
   });
 
@@ -224,17 +228,18 @@ describe('POST /api/v1/define', () => {
     const res = await request(app)
       .post('/api/v1/define')
       .send({
-        text: 'ciao',
+        texts: ['ciao'],
         language: 'it',
-        definerApp: 'llm'
+        definerApp: 'llm',
+        llm: null,
       });
       
     expect(res.status).toBe(200);
     expect(res.body.definitions).toHaveLength(1);
-    expect(res.body.definitions[0].text).toBe('LLM Definition 1');
-    expect(res.body.definitions[0].levels).toEqual(['A1']);
+    expect(res.body.definitions[0][0].text).toBe('LLM Definition 1');
+    expect(res.body.definitions[0][0].levels).toEqual(['A1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', undefined);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', null);
     expect(llmMock.defineBatch).toHaveBeenCalledWith(['ciao'], 'it');
   });
 
@@ -258,6 +263,30 @@ describe('POST /api/v1/define', () => {
       'EX',
       expect.any(Number)
     );
+  });
+
+  it('should reject a request without llm or with the old single-text form', async () => {
+    const withoutLlm = await request(app).post('/api/v1/define').send({ language: 'en', texts: ['apple'], definerApp: 'mock' });
+    const singleText = await request(app)
+      .post('/api/v1/define')
+      .send({ language: 'en', text: 'apple', definerApp: 'mock', llm: null });
+
+    expect(withoutLlm.status).toBe(400);
+    expect(singleText.status).toBe(400);
+  });
+
+  it('should define again a text cached in an older format', async () => {
+    const { redisClient } = await import('../core/cache');
+    vi.mocked(redisClient.mget).mockResolvedValueOnce([JSON.stringify(['old string definition'])]);
+    const mockDefiner: IDefiner = {
+      define: vi.fn(),
+      defineBatch: vi.fn().mockResolvedValue([[{ text: 'Fresh', partOfSpeech: null, tags: [], levels: [] }]]),
+    };
+    vi.mocked(DefinerFactory.getDefiner).mockReturnValue(mockDefiner);
+
+    const res = await request(app).post('/api/v1/define').send({ language: 'en', texts: ['apple'], definerApp: 'mock', llm: null });
+
+    expect(res.body.definitions).toEqual([[{ text: 'Fresh', partOfSpeech: null, tags: [], levels: [] }]]);
   });
 
   it('should reject an llm with an unknown provider', async () => {

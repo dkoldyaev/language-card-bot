@@ -10,6 +10,12 @@ import {
   processDefinitionImage,
 } from './image.service';
 
+// LLM generate calls go through undici's fetch (for long timeouts); route them into the global fetch mock
+vi.mock('undici', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('undici')>()),
+  fetch: (url: string, init: RequestInit) => global.fetch(url, init),
+}));
+
 describe('Image Feature Service', () => {
   const originalFetch = global.fetch;
 
@@ -56,7 +62,7 @@ describe('Image Feature Service', () => {
 
       await expect(
         extractKeywordsFromDefinition('any definition')
-      ).rejects.toThrow('LLM API error (500)');
+      ).rejects.toThrow('LLM service error (500): Internal Server Error');
     });
   });
 
@@ -358,7 +364,7 @@ describe('Image Feature Service', () => {
       const keywords = await extractKeywordsFromDefinition(russianDefinition);
 
       expect(capturedBody.prompt).toContain('All keywords MUST be in English, regardless of the language of the definition. Translate non-English concepts into English.');
-      expect(capturedBody.jsonFormat).toEqual({
+      expect(capturedBody.jsonSchema).toEqual({
         type: 'object',
         properties: {
           keywordSets: {

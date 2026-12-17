@@ -1,12 +1,35 @@
 import { z } from 'zod';
-import { env } from '../core/env';
 import type { DefinitionItem, IDefiner } from '../core/IDefiner';
+import { generateStructured } from '../core/llm_client';
 import type { LanguageCode } from '../types/language';
 
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+
+const definitionsAnswerSchema = z.strictObject({
+  words: z
+    .array(
+      z.strictObject({
+        index: z.int().describe('1-based index corresponding to the input word/phrase'),
+        word: z.string().describe('The target word/phrase'),
+        definitions: z
+          .array(
+            z.strictObject({
+              text: z.string().describe('Definition text without containing the target word itself'),
+              partOfSpeech: z.string().describe('Part of speech for this sense (e.g. noun, verb, adjective)'),
+              tags: z.array(z.string()).describe('Usage or domain tags (e.g. formal, slang, technical)'),
+              levels: z.array(z.enum(CEFR_LEVELS)).describe('Applicable CEFR proficiency levels'),
+            })
+          )
+          .describe('Definitions for this word/phrase'),
+      })
+    )
+    .describe('List of words with their definitions in the exact order requested'),
+});
+
 export interface LLMAdapterOptions {
-  provider?: 'mistral' | 'gemini' | 'mock';
-  model?: string;
-  llmServiceUrl?: string;
+  provider: 'mistral' | 'gemini' | 'mock';
+  model: string;
+  llmServiceUrl: string;
 }
 
 export class LLMAdapter implements IDefiner {
@@ -14,10 +37,10 @@ export class LLMAdapter implements IDefiner {
   private model: string;
   private llmServiceUrl: string;
 
-  constructor(options: LLMAdapterOptions = {}) {
-    this.provider = options.provider !== undefined ? options.provider : env.LLM_PROVIDER;
-    this.model = options.model !== undefined ? options.model : env.LLM_MODEL;
-    this.llmServiceUrl = options.llmServiceUrl !== undefined ? options.llmServiceUrl : env.LLM_SERVICE_URL;
+  constructor(options: LLMAdapterOptions) {
+    this.provider = options.provider;
+    this.model = options.model;
+    this.llmServiceUrl = options.llmServiceUrl;
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
@@ -60,159 +83,19 @@ CRITICAL REQUIREMENTS:
 Words/phrases:
 ${itemsFormat}`;
 
-    const definitionProperties = {
-      type: 'object',
-      properties: {
-        text: {
-          type: 'string',
-          description: 'Definition text without containing the target word itself',
-        },
-        partOfSpeech: {
-          type: 'string',
-          description: 'Part of speech for this sense (e.g. noun, verb, adjective)',
-        },
-        tags: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Usage or domain tags (e.g. formal, slang, technical)',
-        },
-        levels: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Applicable CEFR proficiency levels (e.g. A1, A2, B1, B2, C1, C2)',
-        },
-      },
-      required: ['text', 'partOfSpeech', 'tags', 'levels'],
-      additionalProperties: false,
-    };
-
-    const jsonFormat = {
-      type: 'object',
-      properties: {
-        words: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              index: {
-                type: 'number',
-                description: '1-based index corresponding to the input word/phrase',
-              },
-              word: {
-                type: 'string',
-                description: 'The target word/phrase',
-              },
-              definitions: {
-                type: 'array',
-                items: definitionProperties,
-                description: 'Definitions for this word/phrase',
-              },
-            },
-            required: ['index', 'word', 'definitions'],
-            additionalProperties: false,
-          },
-          description: 'List of words with their definitions in the exact order requested',
-        },
-      },
-      required: ['words'],
-      additionalProperties: false,
-    };
-
-    const response = await fetch(this.llmServiceUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        prompt,
-        provider: this.provider,
-        model: this.model,
-        jsonFormat,
-      }),
+    const { words } = await generateStructured(this.llmServiceUrl, definitionsAnswerSchema, prompt, {
+      provider: this.provider,
+      model: this.model,
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`LLM service error (${response.status}): ${errorText}`);
-    }
-
-    const responseSchema = z.object({
-      data: z.object({
-        words: z.array(
-          z.object({
-            index: z.number().optional(),
-            word: z.string().optional(),
-            definitions: z.array(z.unknown()).optional(),
-          })
-        ).optional(),
-        definitions: z.array(z.unknown()).optional(),
-      }).optional(),
-    });
-
-    const parsed = responseSchema.parse(await response.json());
-
-    const mapDefinitionItem = (item: unknown): DefinitionItem | null => {
-      const record = typeof item === 'object' && item !== null
-        ? (item as Record<string, unknown>)
-        : null;
-      const textVal = typeof item === 'string'
-        ? item
-        : (record?.text ?? record?.definition ?? '');
-      const partOfSpeechRaw = record?.partOfSpeech;
-      const posVal = typeof partOfSpeechRaw === 'string' && partOfSpeechRaw.trim().length > 0
-        ? partOfSpeechRaw.trim()
-        : null;
-      const tagsVal = Array.isArray(record?.tags)
-        ? record.tags.map((t: unknown) => String(t).trim()).filter((t: string) => t.length > 0)
-        : [];
-      const levelsVal = Array.isArray(record?.levels)
-        ? record.levels.map((l: unknown) => String(l).trim().toUpperCase()).filter((l: string) => l.length > 0)
-        : [];
-
-      const cleanText = String(textVal).trim();
-      if (!cleanText) return null;
-
-      return {
-        text: cleanText,
-        partOfSpeech: posVal,
-        tags: tagsVal,
-        levels: levelsVal,
-      };
-    };
-
-    // If single text fallback or schema matched definitions directly
-    if (texts.length === 1 && parsed?.data?.definitions && !parsed?.data?.words) {
-      const singleDefs = parsed.data.definitions
-        .map(mapDefinitionItem)
-        .filter((d): d is DefinitionItem => d !== null);
-      return [singleDefs];
-    }
-
-    const wordsData = parsed?.data?.words;
-    if (!Array.isArray(wordsData)) {
-      throw new Error('Unexpected response format from LLM service: missing words array');
-    }
 
     const results: DefinitionItem[][] = texts.map(() => []);
-
-    for (const entry of wordsData) {
-      const defs = Array.isArray(entry.definitions)
-        ? entry.definitions.map(mapDefinitionItem).filter((d): d is DefinitionItem => d !== null)
-        : [];
-
-      let targetIdx = -1;
-      if (typeof entry.index === 'number' && entry.index >= 1 && entry.index <= texts.length) {
-        targetIdx = entry.index - 1;
-      } else if (typeof entry.word === 'string') {
-        const entryWord = entry.word.trim().toLowerCase();
-        targetIdx = texts.findIndex((t) => t.trim().toLowerCase() === entryWord);
+    for (const entry of words) {
+      if (entry.index < 1 || entry.index > texts.length) {
+        throw new Error(`LLM answered for word index ${entry.index}, but only ${texts.length} word(s) were asked`);
       }
-
-      if (targetIdx >= 0 && targetIdx < results.length) {
-        results[targetIdx] = defs;
-      }
+      // Strict decoding cannot forbid an empty string (providers ignore minLength), so empty definitions are dropped
+      results[entry.index - 1] = entry.definitions.filter((definition) => definition.text !== '');
     }
-
     return results;
   }
 }

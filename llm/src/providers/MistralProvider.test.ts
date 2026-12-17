@@ -25,12 +25,19 @@ const completion = (content: string, finish_reason = 'stop') => ({
   body: { choices: [{ finish_reason, message: { content } }] },
 });
 
+const WORDS_SCHEMA = {
+  type: 'object',
+  properties: { words: { type: 'array', items: { type: 'string' } } },
+  required: ['words'],
+  additionalProperties: false,
+};
+
 describe('MistralProvider batch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('uses strict json_schema in chat.complete when jsonFormat is a JSON Schema object', async () => {
+  it('uses strict json_schema in chat.complete', async () => {
     chatComplete.mockResolvedValue({
       choices: [{ finishReason: 'stop', message: { content: '{"words":["apple"]}' } }],
     });
@@ -38,11 +45,8 @@ describe('MistralProvider batch', () => {
     const result = await new MistralProvider().generate({
       prompt: 'List words',
       model: 'mistral-small-latest',
-      jsonFormat: {
-        type: 'object',
-        properties: { words: { type: 'array', items: { type: 'string' } } },
-        required: ['words'],
-      },
+      jsonSchema: WORDS_SCHEMA,
+      serviceTier: 'standard',
     });
 
     expect(result).toEqual({ words: ['apple'] });
@@ -54,31 +58,19 @@ describe('MistralProvider batch', () => {
           jsonSchema: {
             name: 'structured_response',
             strict: true,
-            schemaDefinition: {
-              type: 'object',
-              properties: { words: { type: 'array', items: { type: 'string' } } },
-              required: ['words'],
-              additionalProperties: false,
-            },
+            schemaDefinition: WORDS_SCHEMA,
           },
         },
       })
     );
   });
 
-  it('submits inline chat completion requests with strict json_schema for schemas and json_object for text descriptions', async () => {
+  it('submits inline chat completion requests with strict json_schema', async () => {
     jobsCreate.mockResolvedValue({ id: 'job-1' });
 
     const id = await new MistralProvider().createBatch('mistral-small-latest', [
-      {
-        prompt: 'schema prompt',
-        jsonFormat: {
-          type: 'object',
-          properties: { words: { type: 'array', items: { type: 'string' } } },
-          required: ['words'],
-        },
-      },
-      { prompt: 'text prompt', jsonFormat: 'x' },
+      { prompt: 'first prompt', jsonSchema: WORDS_SCHEMA },
+      { prompt: 'second prompt', jsonSchema: WORDS_SCHEMA },
     ]);
 
     expect(id).toBe('job-1|mistral-small-latest');
@@ -95,20 +87,12 @@ describe('MistralProvider batch', () => {
                 json_schema: {
                   name: 'structured_response',
                   strict: true,
-                  schema: {
-                    type: 'object',
-                    properties: { words: { type: 'array', items: { type: 'string' } } },
-                    required: ['words'],
-                    additionalProperties: false,
-                  },
+                  schema: WORDS_SCHEMA,
                 },
               },
             }),
           }),
-          expect.objectContaining({
-            customId: '1',
-            body: expect.objectContaining({ response_format: { type: 'json_object' } }),
-          }),
+          expect.objectContaining({ customId: '1' }),
         ],
       })
     );

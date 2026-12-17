@@ -85,7 +85,7 @@ describe('DashboardPage', () => {
       title,
       for_language: forLanguage,
       type: 'word-definition',
-      body: [{ word: 'apple', definitions: ['a fruit'] }],
+      body: [{ word: 'apple', definitions: [{ text: 'a fruit', translations: {}, tags: [], levels: [] }] }],
     });
     act(() => {
       useStore.setState({

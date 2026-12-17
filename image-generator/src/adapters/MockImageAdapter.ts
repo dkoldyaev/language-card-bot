@@ -6,16 +6,8 @@ const DEFAULT_HEIGHT = '480';
 
 export class MockImageAdapter implements IImageGenerator {
   async generate(keywordGroups: string[][]): Promise<string[][]> {
-    let delay = 0;
-    if (env.MOCK_TIMEOUT !== undefined) {
-      const parsed = parseInt(env.MOCK_TIMEOUT, 10);
-      if (!Number.isNaN(parsed)) {
-        delay = parsed;
-      }
-    }
-
-    if (delay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delay));
+    if (env.MOCK_TIMEOUT > 0) {
+      await new Promise((resolve) => setTimeout(resolve, env.MOCK_TIMEOUT));
     }
 
     return keywordGroups.map((keywords) => {

@@ -183,7 +183,6 @@ const ja = {
   'presets.previewLangInfo': '言語: {{lang}} • 総単語数: {{count}}',
   'presets.closeBtn': '閉じる',
   'presets.addThisPresetBtn': 'このプリセットを追加',
-  'presets.noDefinitions': '定義なし',
 
   // Presets Page
   'presets.catalogTitle': 'プリセットカタログ',

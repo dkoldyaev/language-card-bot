@@ -1,7 +1,8 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import type { ErrorCode } from './core/contract';
 import { env } from './core/env';
-import { OutputTruncatedError } from './core/ILLMProvider';
+import { InvalidOutputError, OutputTruncatedError } from './core/ILLMProvider';
 import { batchesRouter } from './routes/batches';
 import { generateRouter } from './routes/generate';
 import { modelsRouter } from './routes/models';
@@ -12,7 +13,6 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 
 app.use('/api/v1/generate', generateRouter);
-app.use('/api/v1/llm/generate', generateRouter);
 app.use('/api/v1/models', modelsRouter);
 app.use('/api/v1/batches', batchesRouter);
 
@@ -22,13 +22,17 @@ app.get('/health', (_req, res) => {
 
 // Global error handler
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const send = (status: number, error: ErrorCode, message: string) => res.status(status).json({ error, message });
   if (err instanceof OutputTruncatedError) {
-    res.status(422).json({ error: 'OUTPUT_TRUNCATED', message: err.message });
+    send(422, 'OUTPUT_TRUNCATED', err.message);
+    return;
+  }
+  if (err instanceof InvalidOutputError) {
+    send(502, 'INVALID_OUTPUT', err.message);
     return;
   }
   console.error('Unhandled error in LLM service:', err);
-  const message = err instanceof Error ? err.message : String(err);
-  res.status(500).json({ error: 'Internal Server Error', message });
+  send(500, 'INTERNAL', err instanceof Error ? err.message : String(err));
 });
 
 const PORT = env.PORT;

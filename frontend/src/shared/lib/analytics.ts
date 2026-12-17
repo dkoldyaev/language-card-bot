@@ -1,10 +1,7 @@
 import { init, track } from '@plausible-analytics/tracker';
 
 const scriptTag = document.querySelector('script[data-domain]') as HTMLScriptElement | null;
-const envDomain = import.meta.env.FRONTEND_BASE_DOMAIN
-  ? import.meta.env.FRONTEND_BASE_DOMAIN.replace(/^https?:\/\//, '')
-  : window.location.hostname;
-const domain = scriptTag?.getAttribute('data-domain') || envDomain;
+const domain = scriptTag?.getAttribute('data-domain') || window.location.hostname;
 const endpoint = scriptTag ? new URL('/api/event', scriptTag.src).toString() : undefined;
 
 const canTrack = typeof ResizeObserver !== 'undefined';

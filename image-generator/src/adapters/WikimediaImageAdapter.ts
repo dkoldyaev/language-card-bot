@@ -28,9 +28,6 @@ export class WikimediaImageAdapter implements IImageGenerator {
   private readonly userAgent: string;
 
   constructor() {
-    if (!env.WIKIMEDIA_USER_AGENT || env.WIKIMEDIA_USER_AGENT.trim() === '') {
-      throw new Error('WIKIMEDIA_USER_AGENT is required for WikimediaImageAdapter');
-    }
     this.userAgent = env.WIKIMEDIA_USER_AGENT;
   }
 

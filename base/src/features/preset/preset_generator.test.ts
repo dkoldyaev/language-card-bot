@@ -4,7 +4,6 @@ import { type mockDeep, mockReset } from 'vitest-mock-extended';
 import { prisma } from '../../prisma';
 import {
   fetchDefinitionsBatchFromDefiner,
-  fetchDefinitionsFromDefiner,
   fetchTranslationsFromTranslator,
   fetchWordsFromLLM,
   filterDefinitionsBatchWithLLM,
@@ -24,8 +23,11 @@ vi.mock('undici', async (importOriginal) => ({
 }));
 
 const TEST_LLM = { provider: 'mock', model: 'test-model', serviceTier: 'standard' } as const;
-const TEST_DEFINER = { app: 'mock' } as const;
-const TEST_TRANSLATOR = { app: 'mock' } as const;
+const TEST_DEFINER = { app: 'mock', llm: null } as const;
+/** The Definer's answer for these definition texts, one list per word. */
+const definerItems = (lists: string[][]) =>
+  lists.map((texts) => texts.map((text) => ({ text, tags: [], partOfSpeech: null, levels: [] })));
+const TEST_TRANSLATOR = { app: 'mock', llm: null } as const;
 
 const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
 
@@ -43,12 +45,12 @@ describe('Preset Generator Service', () => {
   });
 
   describe('fetchWordsFromLLM', () => {
-    it('should call LLM endpoint and return lowercase words', async () => {
+    it('should call LLM endpoint and return lowercase non-empty words', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
           data: {
-            words: ['Apple', ' Banana ', 'ORANGE'],
+            words: ['Apple', 'Banana', 'ORANGE', ''],
           },
         }),
       } as Response);
@@ -75,7 +77,7 @@ describe('Preset Generator Service', () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: false,
         status: 500,
-        text: async () => 'Internal Server Error',
+        text: async () => JSON.stringify({ error: 'INTERNAL', message: 'provider is down' }),
       } as Response);
 
       await expect(
@@ -84,21 +86,39 @@ describe('Preset Generator Service', () => {
           language: 'en',
           count: 5,
         })
-      ).rejects.toThrow('LLM API error (500)');
+      ).rejects.toThrow('LLM service error (500 INTERNAL): provider is down');
     });
-  });
 
-  describe('fetchDefinitionsFromDefiner', () => {
-    it('should call definer endpoint and return definitions', async () => {
+    it('should reject an answer that does not match the schema', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({
-          definitions: ['A sweet red or green fruit', 'A technology company'],
-        }),
+        json: async () => ({ data: { words: 'apple' } }),
       } as Response);
 
-      const defs = await fetchDefinitionsFromDefiner('apple', 'en', TEST_DEFINER);
-      expect(defs).toEqual(['A sweet red or green fruit', 'A technology company']);
+      await expect(fetchWordsFromLLM({ llm: TEST_LLM, language: 'en', count: 1 })).rejects.toThrow();
+    });
+
+    it('sends a strict JSON Schema generated from the answer schema', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ data: { words: [] } }),
+      } as Response);
+
+      await fetchWordsFromLLM({ llm: TEST_LLM, language: 'en', count: 1 });
+
+      const body = JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
+      expect(body).toEqual({
+        prompt: expect.any(String),
+        provider: 'mock',
+        model: 'test-model',
+        serviceTier: 'standard',
+        jsonSchema: {
+          type: 'object',
+          properties: { words: { type: 'array', items: { type: 'string' }, description: 'List of words' } },
+          required: ['words'],
+          additionalProperties: false,
+        },
+      });
     });
   });
 
@@ -108,8 +128,8 @@ describe('Preset Generator Service', () => {
         ok: true,
         json: async () => ({
           definitions: [
-            ['Definition 1 for apple'],
-            ['Definition 1 for banana'],
+            [{ text: 'Definition 1 for apple', tags: [], partOfSpeech: 'noun', levels: ['A1'] }],
+            [{ text: 'Definition 1 for banana', tags: [], partOfSpeech: null, levels: [] }],
           ],
         }),
       } as Response);
@@ -119,6 +139,19 @@ describe('Preset Generator Service', () => {
         ['Definition 1 for apple'],
         ['Definition 1 for banana'],
       ]);
+      const body = JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
+      expect(body).toEqual({ language: 'en', texts: ['apple', 'banana'], definerApp: 'mock', llm: null });
+    });
+
+    it('should reject a definer answer with a different number of words', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ definitions: [[]] }),
+      } as Response);
+
+      await expect(fetchDefinitionsBatchFromDefiner(['apple', 'banana'], 'en', TEST_DEFINER)).rejects.toThrow(
+        'Definer API returned definitions for 1 text(s), expected 2'
+      );
     });
   });
 
@@ -149,6 +182,7 @@ describe('Preset Generator Service', () => {
             targetLanguage: 'ru',
             texts: ['Red apple', 'Green apple'],
             translatorApp: 'mock',
+            llm: null,
           }),
         })
       );
@@ -208,7 +242,7 @@ describe('Preset Generator Service', () => {
         ok: true,
         json: async () => ({
           data: {
-            filteredDefinitions: ['A hot *** is a sausage in a bun'],
+            results: [{ word: 'dog', filteredDefinitions: ['A hot *** is a sausage in a bun'] }],
           },
         }),
       } as Response);
@@ -260,7 +294,7 @@ describe('Preset Generator Service', () => {
         language: 'en',
         level: 'B2',
         items: [
-          { word: 'dog', definitions: ['A hot dog is a sausage in a bun'] },
+          { word: 'dog', definitions: [{ text: 'A hot dog is a sausage in a bun', translations: {} }] },
           { word: 'apple', definitions: ['A red edible fruit', 'A tech company'] },
         ],
       });
@@ -291,7 +325,7 @@ describe('Preset Generator Service', () => {
         llm: TEST_LLM,
         language: 'en',
         level: 'A0',
-        items: [{ word: 'cat', definitions: ['cat'] }],
+        items: [{ word: 'cat', definitions: [{ text: 'cat', translations: {} }] }],
       });
 
       expect(results).toEqual([
@@ -370,26 +404,7 @@ describe('Preset Generator Service', () => {
             water: ['A clear liquid essential for life'],
             apple: ['A round edible fruit'],
           };
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map((w: string) => defsMap[w] || []),
-              }),
-            };
-          }
-          if (body.text === 'water') {
-            return {
-              ok: true,
-              json: async () => ({ definitions: ['A clear liquid essential for life'] }),
-            };
-          }
-          if (body.text === 'apple') {
-            return {
-              ok: true,
-              json: async () => ({ definitions: ['A round edible fruit'] }),
-            };
-          }
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map((w: string) => defsMap[w] || [])) }) };
         }
 
         // LLM filter
@@ -422,11 +437,11 @@ describe('Preset Generator Service', () => {
         body: [
           {
             word: 'water',
-            definitions: [{ text: 'Filtered definition', translations: { ru: '[ru] Filtered definition' } }],
+            definitions: [{ text: 'Filtered definition', translations: { ru: '[ru] Filtered definition' }, tags: [], levels: [] }],
           },
           {
             word: 'apple',
-            definitions: [{ text: 'Filtered definition', translations: { ru: '[ru] Filtered definition' } }],
+            definitions: [{ text: 'Filtered definition', translations: { ru: '[ru] Filtered definition' }, tags: [], levels: [] }],
           },
         ],
         createdAt: new Date('2026-01-01'),
@@ -457,7 +472,9 @@ describe('Preset Generator Service', () => {
                     ru: '[ru] Filtered definition',
                     es: '[es] Filtered definition',
                   }),
-                },
+                  tags: [],
+                  levels: [],
+              },
               ],
             },
             {
@@ -469,7 +486,9 @@ describe('Preset Generator Service', () => {
                     ru: '[ru] Filtered definition',
                     es: '[es] Filtered definition',
                   }),
-                },
+                  tags: [],
+                  levels: [],
+              },
               ],
             },
           ],
@@ -509,18 +528,7 @@ describe('Preset Generator Service', () => {
 
         // Definer
         if (body.definerApp) {
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map(() => ['Some definition']),
-              }),
-            };
-          }
-          return {
-            ok: true,
-            json: async () => ({ definitions: ['Some definition'] }),
-          };
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['Some definition'])) }) };
         }
 
         // LLM filter: difficult_word has no definitions <= A1, simple_word has 1
@@ -554,7 +562,7 @@ describe('Preset Generator Service', () => {
         description: null,
         forLanguage: 'en',
         type: 'word-definition',
-        body: [{ word: 'simple_word', definitions: [{ text: 'Simple definition', translations: {} }] }],
+        body: [{ word: 'simple_word', definitions: [{ text: 'Simple definition', translations: {}, tags: [], levels: [] }] }],
         createdAt: new Date(),
         updatedAt: new Date(),
       } as unknown);
@@ -576,6 +584,8 @@ describe('Preset Generator Service', () => {
                 {
                   text: 'Simple definition',
                   translations: expect.any(Object),
+                  tags: [],
+                  levels: [],
                 },
               ],
             },
@@ -592,7 +602,7 @@ describe('Preset Generator Service', () => {
         forLanguage: 'en',
         type: 'word-definition',
         body: [
-          { word: 'apple', definitions: ['definition 1'] },
+          { word: 'apple', definitions: [{ text: 'definition 1', translations: {}, tags: [], levels: [] }] },
         ],
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -623,28 +633,19 @@ describe('Preset Generator Service', () => {
         }
 
         if (body.definerApp) {
+
           const defsMap: Record<string, string[]> = {
+
             apple: ['definition 1'],
+
             banana: ['yellow fruit'],
+
             orange: ['orange fruit'],
+
           };
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map((w: string) => defsMap[w] || []),
-              }),
-            };
-          }
-          if (body.text === 'apple') {
-            return { ok: true, json: async () => ({ definitions: ['definition 1'] }) };
-          }
-          if (body.text === 'banana') {
-            return { ok: true, json: async () => ({ definitions: ['yellow fruit'] }) };
-          }
-          if (body.text === 'orange') {
-            return { ok: true, json: async () => ({ definitions: ['orange fruit'] }) };
-          }
+
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map((w: string) => defsMap[w] || [])) }) };
+
         }
 
         if (body.prompt?.includes('evaluate the following definitions')) {
@@ -677,15 +678,15 @@ describe('Preset Generator Service', () => {
         body: [
           {
             word: 'apple',
-            definitions: [{ text: 'definition 1', translations: { ru: '[ru] definition 1' } }],
+            definitions: [{ text: 'definition 1', translations: { ru: '[ru] definition 1' }, tags: [], levels: [] }],
           },
           {
             word: 'banana',
-            definitions: [{ text: 'yellow fruit', translations: { ru: '[ru] yellow fruit' } }],
+            definitions: [{ text: 'yellow fruit', translations: { ru: '[ru] yellow fruit' }, tags: [], levels: [] }],
           },
           {
             word: 'orange',
-            definitions: [{ text: 'orange fruit', translations: { ru: '[ru] orange fruit' } }],
+            definitions: [{ text: 'orange fruit', translations: { ru: '[ru] orange fruit' }, tags: [], levels: [] }],
           },
         ],
         createdAt: new Date(),
@@ -711,7 +712,9 @@ describe('Preset Generator Service', () => {
                   translations: expect.objectContaining({
                     ru: '[ru] definition 1',
                   }),
-                },
+                  tags: [],
+                  levels: [],
+              },
               ],
             },
             {
@@ -722,7 +725,9 @@ describe('Preset Generator Service', () => {
                   translations: expect.objectContaining({
                     ru: '[ru] yellow fruit',
                   }),
-                },
+                  tags: [],
+                  levels: [],
+              },
               ],
             },
             {
@@ -733,7 +738,9 @@ describe('Preset Generator Service', () => {
                   translations: expect.objectContaining({
                     ru: '[ru] orange fruit',
                   }),
-                },
+                  tags: [],
+                  levels: [],
+              },
               ],
             },
           ],
@@ -775,15 +782,7 @@ describe('Preset Generator Service', () => {
           return { ok: true, json: async () => ({ data: { words: ['pizza'] } }) };
         }
         if (body.definerApp) {
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map(() => ['A pizza is delicious Italian dish']),
-              }),
-            };
-          }
-          return { ok: true, json: async () => ({ definitions: ['A pizza is delicious Italian dish'] }) };
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['A pizza is delicious Italian dish'])) }) };
         }
         if (body.prompt?.includes('evaluate the following definitions')) {
           return {
@@ -807,7 +806,7 @@ describe('Preset Generator Service', () => {
         body: [
           {
             word: 'pizza',
-            definitions: [{ text: 'A *** is delicious Italian dish', translations: {} }],
+            definitions: [{ text: 'A *** is delicious Italian dish', translations: {}, tags: [], levels: [] }],
           },
         ],
         createdAt: new Date(),
@@ -833,6 +832,8 @@ describe('Preset Generator Service', () => {
                 {
                   text: 'A *** is delicious Italian dish',
                   translations: expect.any(Object),
+                  tags: [],
+                  levels: [],
                 },
               ],
             },
@@ -867,30 +868,17 @@ describe('Preset Generator Service', () => {
         }
 
         if (body.definerApp) {
+
           const defsMap: Record<string, string[]> = {
+
             bread: ['A food made of flour and water baked'],
+
             water: ['Clear liquid'],
+
           };
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map((w: string) => defsMap[w] || []),
-              }),
-            };
-          }
-          if (body.text === 'bread') {
-            return {
-              ok: true,
-              json: async () => ({ definitions: ['A food made of flour and water baked'] }),
-            };
-          }
-          if (body.text === 'water') {
-            return {
-              ok: true,
-              json: async () => ({ definitions: ['Clear liquid'] }),
-            };
-          }
+
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map((w: string) => defsMap[w] || [])) }) };
+
         }
 
         if (body.prompt?.includes('evaluate the following definitions')) {
@@ -918,7 +906,7 @@ describe('Preset Generator Service', () => {
         body: [
           {
             word: 'bread',
-            definitions: [{ text: 'A food made of flour and *** baked', translations: {} }],
+            definitions: [{ text: 'A food made of flour and *** baked', translations: {}, tags: [], levels: [] }],
           },
         ],
         createdAt: new Date(),
@@ -941,6 +929,8 @@ describe('Preset Generator Service', () => {
                 {
                   text: 'A food made of flour and *** baked',
                   translations: expect.any(Object),
+                  tags: [],
+                  levels: [],
                 },
               ],
             },
@@ -950,7 +940,7 @@ describe('Preset Generator Service', () => {
       expect(result.body).toEqual([
         {
           word: 'bread',
-          definitions: [{ text: 'A food made of flour and *** baked', translations: {} }],
+          definitions: [{ text: 'A food made of flour and *** baked', translations: {}, tags: [], levels: [] }],
         },
       ]);
     });
@@ -975,15 +965,7 @@ describe('Preset Generator Service', () => {
           return { ok: true, json: async () => ({ data: { words: ['cat'] } }) };
         }
         if (body.definerApp) {
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map(() => ['A small domesticated carnivorous mammal']),
-              }),
-            };
-          }
-          return { ok: true, json: async () => ({ definitions: ['A small domesticated carnivorous mammal'] }) };
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['A small domesticated carnivorous mammal'])) }) };
         }
         if (body.prompt?.includes('evaluate the following definitions')) {
           return {
@@ -1031,6 +1013,8 @@ describe('Preset Generator Service', () => {
                     es: '[es] A small domesticated carnivorous mammal',
                     ru: '[ru] A small domesticated carnivorous mammal',
                   },
+                  tags: [],
+                  levels: [],
                 },
               ],
             },
@@ -1059,15 +1043,7 @@ describe('Preset Generator Service', () => {
           return { ok: true, json: async () => ({ data: { words: ['cat'] } }) };
         }
         if (body.definerApp) {
-          if (Array.isArray(body.texts)) {
-            return {
-              ok: true,
-              json: async () => ({
-                definitions: body.texts.map(() => ['A small domesticated mammal']),
-              }),
-            };
-          }
-          return { ok: true, json: async () => ({ definitions: ['A small domesticated mammal'] }) };
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['A small domesticated mammal'])) }) };
         }
         if (body.prompt?.includes('evaluate the following definitions')) {
           return {
@@ -1112,8 +1088,8 @@ describe('Preset Generator Service', () => {
         words: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
         filter: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
         dictionary: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
-        definer: { app: 'mock', llm: undefined },
-        translator: { app: 'mock', llm: undefined },
+        definer: { app: 'mock', llm: null },
+        translator: { app: 'mock', llm: null },
       });
     });
 
@@ -1177,7 +1153,7 @@ describe('Preset Generator Service', () => {
           return { ok: true, json: async () => ({ translations: body.texts.map((t: string) => `[${body.targetLanguage}] ${t}`) }) };
         }
         if (body.definerApp) {
-          return { ok: true, json: async () => ({ definitions: body.texts.map(() => ['A round edible fruit']) }) };
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['A round edible fruit'])) }) };
         }
         if (body.prompt?.includes('evaluate the following definitions')) {
           return { ok: true, json: async () => ({ data: { results: [{ word: 'apple', filteredDefinitions: ['A round edible fruit'] }] } }) };
@@ -1228,7 +1204,7 @@ describe('Preset Generator Service', () => {
                   definitions: [
                     { text: 'A round fruit that grows on trees', translations: { ru: 'Круглый фрукт', es: 'Una fruta redonda' } },
                     { text: '***', translations: { ru: '***', es: '***' } },
-                    { text: 'A red fruit', translations: { ru: 'Красный фрукт' } },
+                    { text: 'A red fruit', translations: { ru: 'Красный фрукт', es: '' } },
                   ],
                 },
                 { word: 'water', definitions: [] },
@@ -1261,7 +1237,7 @@ describe('Preset Generator Service', () => {
       expect(calls[0]).toMatchObject({ provider: 'gemini', model: 'dictionary-model' });
       expect(String(calls[0].prompt)).toContain('exactly 2 unique words');
       expect(String(calls[0].prompt)).toContain('ru, es');
-      expect(calls[0].jsonFormat).toMatchObject({
+      expect(calls[0].jsonSchema).toMatchObject({
         properties: {
           words: {
             items: {
@@ -1279,12 +1255,12 @@ describe('Preset Generator Service', () => {
             {
               word: 'apple',
               definitions: [
-                { text: 'A round fruit that grows on trees', translations: { ru: 'Круглый фрукт', es: 'Una fruta redonda' } },
+                { text: 'A round fruit that grows on trees', translations: { ru: 'Круглый фрукт', es: 'Una fruta redonda' }, tags: [], levels: [] },
               ],
             },
             {
               word: 'bread',
-              definitions: [{ text: 'Food made from flour and baked', translations: { ru: 'Еда из муки', es: 'Comida de harina' } }],
+              definitions: [{ text: 'Food made from flour and baked', translations: { ru: 'Еда из муки', es: 'Comida de harina' }, tags: [], levels: [] }],
             },
           ],
         }),
@@ -1297,7 +1273,7 @@ describe('Preset Generator Service', () => {
       const presetWords = Array.from({ length: 150 }, (_, i) => `word${i}`);
       prismaMock.preset.findUnique.mockResolvedValue({
         id: 7, title: 'Big', description: null, forLanguage: 'en', type: 'word-definition',
-        body: presetWords.map((word) => ({ word, definitions: [{ text: `def of ${word}`, translations: { ru: 'перевод' } }] })),
+        body: presetWords.map((word) => ({ word, definitions: [{ text: `def of ${word}`, translations: { ru: 'перевод' }, tags: [], levels: [] }] })),
         createdAt: new Date(), updatedAt: new Date(),
       } as Preset);
 
@@ -1340,7 +1316,7 @@ describe('Preset Generator Service', () => {
       expect(savedBody).toHaveLength(151);
       expect(savedBody.at(-1)).toEqual({
         word: 'lamp',
-        definitions: [{ text: 'A thing that gives light', translations: { ru: 'Даёт свет' } }],
+        definitions: [{ text: 'A thing that gives light', translations: { ru: 'Даёт свет' }, tags: [], levels: [] }],
       });
       expect(savedBody.filter((item) => item.word === 'word3')).toHaveLength(1);
     });
@@ -1362,7 +1338,7 @@ describe('Preset Generator Service', () => {
         if (String(url).includes('/models')) return { ok: true, json: async () => ({ outputTokenLimit: 2000 }) };
         const body = JSON.parse(String(init.body));
         prompts.push(body.prompt);
-        schemas.push(body.jsonFormat);
+        schemas.push(body.jsonSchema);
         const count = Number(/exactly (\d+) /.exec(body.prompt)?.[1]);
         const words = Array.from({ length: count }, () => {
           next++;
@@ -1371,7 +1347,6 @@ describe('Preset Generator Service', () => {
             definitions: [
               { text: `First meaning ${next}`, translations: { ru: `Первое ${next}` } },
               { text: `Second meaning ${next}`, translations: { ru: `Второе ${next}` } },
-              { text: `Third meaning ${next}`, translations: { ru: `Третье ${next}` } },
             ],
           };
         });
@@ -1530,7 +1505,7 @@ describe('Preset Generator Service', () => {
       await filterDefinitionsBatchWithLLM({
         llm: TEST_LLM,
         language: 'en',
-        items: [{ word: 'dog', definitions: ['A pet that barks'] }],
+        items: [{ word: 'dog', definitions: [{ text: 'A pet that barks', translations: {} }] }],
         definitions,
       });
       return JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
@@ -1542,21 +1517,21 @@ describe('Preset Generator Service', () => {
       expect(body.prompt).toContain('Every word MUST get exactly 10 definition(s)');
       expect(body.prompt).toContain('write additional definitions yourself');
       expect(body.prompt).not.toContain('empty array');
-      expect(body.jsonFormat.additionalProperties).toBe(false);
-      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
+      expect(body.jsonSchema.additionalProperties).toBe(false);
+      expect(body.jsonSchema.properties.results.items.properties.filteredDefinitions).toMatchObject({
         maxItems: 10,
       });
-      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
+      expect(body.jsonSchema.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
     });
 
     it('passes min and max to the prompt and only maxItems to the schema', async () => {
       const body = await filterCall({ min: 2, max: 5 });
 
       expect(body.prompt).toContain('between 2 and 5 definition(s)');
-      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions).toMatchObject({
+      expect(body.jsonSchema.properties.results.items.properties.filteredDefinitions).toMatchObject({
         maxItems: 5,
       });
-      expect(body.jsonFormat.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
+      expect(body.jsonSchema.properties.results.items.properties.filteredDefinitions.minItems).toBeUndefined();
     });
   });
 });

@@ -1,16 +1,37 @@
 import { z } from 'zod';
-import { env } from '../core/env';
 import type { DefinitionItem, IDefiner, LlmOverride } from '../core/IDefiner';
+import { generateStructured } from '../core/llm_client';
 import type { LanguageCode } from '../types/language';
+import { CEFR_LEVELS } from './LLMAdapter';
+
+/** Response of the Translator service's POST /api/v1/translate. */
+const TranslatorResponseSchema = z.strictObject({
+  translations: z.array(z.string()),
+});
+
+const definitionLevelsAnswerSchema = z.strictObject({
+  words: z.array(
+    z.strictObject({
+      wordIndex: z.int().describe('1-based index corresponding to the word'),
+      definitionsByIndex: z.array(
+        z.strictObject({
+          definitionIndex: z.int().describe('1-based index corresponding to the definition of this word'),
+          tags: z.array(z.string()).describe('Tags for this definition'),
+          levels: z.array(z.enum(CEFR_LEVELS)).describe('Applicable CEFR proficiency levels, e.g. ["A1", "A2"] or ["B1"]'),
+        })
+      ),
+    })
+  ),
+});
 
 export interface FreeDictionaryDefinerOptions {
-  translatorApiUrl?: string;
-  translatorAppType?: 'googletranslate' | 'mock' | 'laratranslate' | 'llm' | 'mistral' | 'gemini';
-  llmServiceUrl?: string;
-  llmProvider?: 'mistral' | 'gemini' | 'mock';
-  llmModel?: string;
-  /** Passed to the Translator when English definitions are translated; unset = Translator's env LLM. */
-  translatorLlm?: LlmOverride;
+  translatorApiUrl: string;
+  translatorAppType: 'googletranslate' | 'mock' | 'laratranslate' | 'llm' | 'mistral' | 'gemini';
+  llmServiceUrl: string;
+  llmProvider: 'mistral' | 'gemini' | 'mock';
+  llmModel: string;
+  /** Passed to the Translator when English definitions are translated; null = Translator's env LLM. */
+  translatorLlm: LlmOverride | null;
 }
 
 // interface RawDefinition {
@@ -41,15 +62,15 @@ export class FreeDictionaryDefiner implements IDefiner {
   private llmServiceUrl: string;
   private llmProvider: 'mistral' | 'gemini' | 'mock';
   private llmModel: string;
-  private translatorLlm: LlmOverride | undefined;
+  private translatorLlm: LlmOverride | null;
 
-  constructor(options?: FreeDictionaryDefinerOptions) {
-    this.translatorApiUrl = options?.translatorApiUrl !== undefined ? options.translatorApiUrl : env.TRANSLATOR_API_URL;
-    this.translatorAppType = options?.translatorAppType !== undefined ? options.translatorAppType : env.TRANSLATOR_APP_TYPE;
-    this.llmServiceUrl = options?.llmServiceUrl !== undefined ? options.llmServiceUrl : env.LLM_SERVICE_URL;
-    this.llmProvider = options?.llmProvider !== undefined ? options.llmProvider : env.LLM_PROVIDER;
-    this.llmModel = options?.llmModel !== undefined ? options.llmModel : env.LLM_MODEL;
-    this.translatorLlm = options?.translatorLlm;
+  constructor(options: FreeDictionaryDefinerOptions) {
+    this.translatorApiUrl = options.translatorApiUrl;
+    this.translatorAppType = options.translatorAppType;
+    this.llmServiceUrl = options.llmServiceUrl;
+    this.llmProvider = options.llmProvider;
+    this.llmModel = options.llmModel;
+    this.translatorLlm = options.translatorLlm;
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
@@ -133,18 +154,14 @@ export class FreeDictionaryDefiner implements IDefiner {
           throw new Error(`Failed to translate definitions via Translator service: ${transResponse.status} ${errorText}`);
         }
 
-        const transResponseSchema = z.object({
-          translations: z.array(z.string()).optional(),
-        });
-        const transData = transResponseSchema.parse(await transResponse.json());
-        if (transData?.translations && Array.isArray(transData.translations)) {
-          transData.translations.forEach((translatedText, i) => {
-            const ref = flatDefs[i];
-            if (ref && typeof translatedText === 'string') {
-              rawDefinitionsByWord[ref.wordIdx][ref.defIdx].text = translatedText;
-            }
-          });
+        const { translations } = TranslatorResponseSchema.parse(await transResponse.json());
+        if (translations.length !== flatDefs.length) {
+          throw new Error(`Translator returned ${translations.length} translation(s) for ${flatDefs.length} definition(s)`);
         }
+        translations.forEach((translatedText, i) => {
+          const ref = flatDefs[i];
+          rawDefinitionsByWord[ref.wordIdx][ref.defIdx].text = translatedText;
+        });
       }
 
       // 3. Batch LLM call to determine CEFR levels and tags across all words
@@ -167,124 +184,19 @@ ${wordsPromptBlocks}
 
 For each word by 1-based index (wordIndex), provide definitionsByIndex array with 1-based index (definitionIndex), tags, and CEFR levels.`;
 
-      const jsonFormat = {
-        type: 'object',
-        properties: {
-          words: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                wordIndex: {
-                  type: 'number',
-                  description: '1-based index corresponding to the word',
-                },
-                definitionsByIndex: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      definitionIndex: {
-                        type: 'number',
-                        description: '1-based index corresponding to the definition of this word',
-                      },
-                      tags: {
-                        type: 'array',
-                        items: { type: 'string' },
-                        description: 'Tags for this definition',
-                      },
-                      levels: {
-                        type: 'array',
-                        items: { type: 'string' },
-                        description: 'Applicable CEFR proficiency levels, e.g. ["A1", "A2"] or ["B1"]',
-                      },
-                    },
-                    required: ['definitionIndex', 'tags', 'levels'],
-                    additionalProperties: false,
-                  },
-                },
-              },
-              required: ['wordIndex', 'definitionsByIndex'],
-              additionalProperties: false,
-            },
-          },
-        },
-        required: ['words'],
-        additionalProperties: false,
-      };
-
-      const llmResponse = await fetch(this.llmServiceUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt,
-          provider: this.llmProvider,
-          model: this.llmModel,
-          jsonFormat,
-        }),
+      const { words } = await generateStructured(this.llmServiceUrl, definitionLevelsAnswerSchema, prompt, {
+        provider: this.llmProvider,
+        model: this.llmModel,
       });
 
-      if (!llmResponse.ok) {
-        const errorText = await llmResponse.text();
-        throw new Error(`Failed to determine definition levels via LLM service: ${llmResponse.status} ${errorText}`);
-      }
-
-      const llmResponseSchema = z.object({
-        data: z.object({
-          words: z.array(
-            z.object({
-              wordIndex: z.number().optional(),
-              definitionsByIndex: z.array(
-                z.object({
-                  definitionIndex: z.number().optional(),
-                  levels: z.array(z.string()).optional(),
-                  tags: z.array(z.string()).optional(),
-                })
-              ).optional(),
-            })
-          ).optional(),
-          // Backwards compatibility for single-word response schema
-          levelsByIndex: z.array(
-            z.object({
-              index: z.number().optional(),
-              levels: z.array(z.string()).optional(),
-              tags: z.array(z.string()).optional(),
-            })
-          ).optional(),
-        }).optional(),
-      });
-
-      const llmData = llmResponseSchema.parse(await llmResponse.json());
-
-      // Map levels & tags by `${wordIdx}:${defIdx}`
+      // Levels & tags by `${wordIdx}:${defIdx}`; indexes outside the asked ones match nothing
       const levelsMap = new Map<string, { levels: string[]; tags: string[] }>();
-
-      if (Array.isArray(llmData?.data?.words)) {
-        for (const wItem of llmData.data.words) {
-          if (typeof wItem.wordIndex === 'number' && Array.isArray(wItem.definitionsByIndex)) {
-            const wIdx = wItem.wordIndex - 1;
-            for (const dItem of wItem.definitionsByIndex) {
-              if (typeof dItem.definitionIndex === 'number') {
-                const dIdx = dItem.definitionIndex - 1;
-                levelsMap.set(`${wIdx}:${dIdx}`, {
-                  levels: (dItem.levels || []).map((l: string) => String(l).trim().toUpperCase()).filter(Boolean),
-                  tags: (dItem.tags || []).map((t: string) => String(t).trim().toLowerCase()).filter(Boolean),
-                });
-              }
-            }
-          }
-        }
-      } else if (Array.isArray(llmData?.data?.levelsByIndex) && texts.length === 1) {
-        for (const item of llmData.data.levelsByIndex) {
-          if (typeof item.index === 'number') {
-            const dIdx = item.index - 1;
-            levelsMap.set(`0:${dIdx}`, {
-              levels: (item.levels || []).map((l: string) => String(l).trim().toUpperCase()).filter(Boolean),
-              tags: (item.tags || []).map((t: string) => String(t).trim().toLowerCase()).filter(Boolean),
-            });
-          }
+      for (const word of words) {
+        for (const definition of word.definitionsByIndex) {
+          levelsMap.set(`${word.wordIndex - 1}:${definition.definitionIndex - 1}`, {
+            levels: definition.levels,
+            tags: definition.tags,
+          });
         }
       }
 
@@ -294,8 +206,8 @@ For each word by 1-based index (wordIndex), provide definitionsByIndex array wit
           return {
             text: d.text,
             partOfSpeech: d.partOfSpeech,
-            tags: Array.from(new Set([...d.tags, ...(meta?.tags || [])])),
-            levels: meta?.levels || [],
+            tags: Array.from(new Set([...d.tags, ...(meta ? meta.tags : [])])),
+            levels: meta ? meta.levels : [],
           };
         })
       );

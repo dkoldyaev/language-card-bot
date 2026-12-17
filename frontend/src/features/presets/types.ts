@@ -1,12 +1,10 @@
-export interface PresetDefinitionObject {
+/** One definition of a preset word: translations by language code, lowercase tags, uppercase CEFR levels. */
+export interface PresetDefinitionItem {
   text: string;
-  translation?: string;
-  translations?: Record<string, string>;
-  tags?: string[];
-  levels?: string[];
+  translations: Record<string, string>;
+  tags: string[];
+  levels: string[];
 }
-
-export type PresetDefinitionItem = string | PresetDefinitionObject;
 
 export interface WordDefinitionPresetItem {
   word: string;

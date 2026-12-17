@@ -65,11 +65,16 @@ export function stubDefinerAndTranslator() {
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (url === env.DEFINER_API_URL) {
-      const { text, language } = JSON.parse(String(init?.body));
-      definerCalls.push(text);
-      if (brokenWords.has(text)) return new Response('definer is down', { status: 500 });
-      if (unknownWords.has(text)) return json({ definitions: [] });
-      return json({ definitions: stubDefinitions(text, language) });
+      const { texts, language } = JSON.parse(String(init?.body)) as { texts: string[]; language: string };
+      definerCalls.push(...texts);
+      if (texts.some((text) => brokenWords.has(text))) return new Response('definer is down', { status: 500 });
+      return json({
+        definitions: texts.map((text) =>
+          unknownWords.has(text)
+            ? []
+            : stubDefinitions(text, language).map((definition) => ({ text: definition, tags: [], partOfSpeech: null, levels: [] }))
+        ),
+      });
     }
     if (url === env.TRANSLATOR_API_URL) {
       const { texts, sourceLanguage, targetLanguage } = JSON.parse(String(init?.body));

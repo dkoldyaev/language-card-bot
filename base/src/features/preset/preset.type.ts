@@ -1,33 +1,39 @@
 import { z } from 'zod';
-
+import { DEFINER_APPS, type DefinerApp, type DefinerCall } from '../../core/definer_client';
+import { LLM_PROVIDERS, type ServiceTier } from '../../core/llm_client';
+import { TRANSLATOR_APPS, type TranslatorApp, type TranslatorCall } from '../../core/translator_client';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
 
-export const WordDefinitionPresetBodySchema = z.array(
-  z.object({
-    word: z.string().trim().min(1),
-    definitions: z.array(
-      z.union([
-        z.string().trim().min(1),
-        z.object({
-          text: z.string().trim().min(1),
-          translation: z.string().trim().optional(),
-          translations: z.record(z.string(), z.string()).optional(),
-          tags: z.array(z.string()).optional(),
-          levels: z.array(z.string()).optional(),
-        })
-      ])
-    ).min(1),
-  })
-);
+/**
+ * One definition of a preset word: translations keyed by lowercase language code, and the
+ * usage tags (lowercase) and CEFR levels (uppercase) the presets page filters by; [] when unknown.
+ */
+export const PresetDefinitionSchema = z.strictObject({
+  text: z.string().min(1),
+  translations: z.record(z.string(), z.string().min(1)),
+  tags: z.array(z.string().min(1)),
+  levels: z.array(z.string().min(1)),
+});
+export type PresetDefItem = z.infer<typeof PresetDefinitionSchema>;
 
+/** One word of a preset: lowercase, with at least one definition. */
+export const PresetWordSchema = z.strictObject({
+  word: z
+    .string()
+    .min(1)
+    .refine((word) => word === word.toLowerCase(), 'must be lowercase'),
+  definitions: z.array(PresetDefinitionSchema).min(1),
+});
+export type PresetWordItem = z.infer<typeof PresetWordSchema>;
+
+/**
+ * The body of a word-definition preset, the only format stored (see the
+ * 20261217150000_normalize_preset_body migration, which converted older bodies).
+ */
+export const WordDefinitionPresetBodySchema = z.array(PresetWordSchema);
 export type WordDefinitionPresetBody = z.infer<typeof WordDefinitionPresetBodySchema>;
 
-export const LLM_PROVIDERS = ['mistral', 'gemini', 'mock'] as const;
-export const DEFINER_APPS = ['mistral', 'gemini', 'mock', 'freedictionary', 'llm'] as const;
-export const TRANSLATOR_APPS = ['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini'] as const;
-
-export type DefinerApp = (typeof DEFINER_APPS)[number];
-export type TranslatorApp = (typeof TRANSLATOR_APPS)[number];
+export { DEFINER_APPS, type DefinerApp, LLM_PROVIDERS, TRANSLATOR_APPS, type TranslatorApp };
 
 export const LlmSpecSchema = z.object({
   provider: z.enum(LLM_PROVIDERS),
@@ -36,8 +42,7 @@ export const LlmSpecSchema = z.object({
 
 export type LlmSpec = z.infer<typeof LlmSpecSchema>;
 
-/** "flex": Gemini Flex inference — half price, minutes of latency. Other providers have no Flex. */
-export type ServiceTier = 'standard' | 'flex';
+export type { ServiceTier };
 
 /** An LLM stage the base service calls itself, with the tier it is called at. */
 export interface LlmCall extends LlmSpec {
@@ -98,8 +103,8 @@ export interface PresetGenerationServices {
   words: LlmCall;
   filter: LlmCall;
   dictionary: LlmCall;
-  definer: { app: DefinerApp; llm?: LlmSpec };
-  translator: { app: TranslatorApp; llm?: LlmSpec };
+  definer: DefinerCall;
+  translator: TranslatorCall;
 }
 
 /** What the caller may override; anything left out comes from the service env. */
@@ -121,8 +126,8 @@ export const CreatePresetSchema = z.object({
   description: z.string().trim().max(1000).optional().nullable(),
   for_language: z.enum(SUPPORTED_LANGUAGES).optional(),
   forLanguage: z.enum(SUPPORTED_LANGUAGES).optional(),
-  type: z.string().trim().min(1),
-  body: z.unknown(),
+  type: z.literal('word-definition'),
+  body: WordDefinitionPresetBodySchema,
 }).refine(data => data.for_language || data.forLanguage, {
   message: 'for_language or forLanguage is required',
   path: ['for_language']
@@ -135,8 +140,8 @@ export const UpdatePresetSchema = z.object({
   description: z.string().trim().max(1000).optional().nullable(),
   for_language: z.enum(SUPPORTED_LANGUAGES).optional(),
   forLanguage: z.enum(SUPPORTED_LANGUAGES).optional(),
-  type: z.string().trim().min(1).optional(),
-  body: z.unknown().optional(),
+  type: z.literal('word-definition').optional(),
+  body: WordDefinitionPresetBodySchema.optional(),
 });
 
 export type UpdatePresetInput = z.infer<typeof UpdatePresetSchema>;

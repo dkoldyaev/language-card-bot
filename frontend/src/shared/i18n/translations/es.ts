@@ -183,7 +183,6 @@ const es = {
   'presets.previewLangInfo': 'Idioma: {{lang}} • Palabras totales: {{count}}',
   'presets.closeBtn': 'Cerrar',
   'presets.addThisPresetBtn': 'Añadir este preajuste',
-  'presets.noDefinitions': 'Sin definición',
 
   // Presets Page
   'presets.catalogTitle': 'Catálogo de preajustes',

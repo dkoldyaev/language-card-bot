@@ -40,11 +40,12 @@ describe('POST /api/v1/translate', () => {
         // targetLanguage missing
         texts: ['Hello world'],
         translatorApp: 'mock',
+        llm: null,
       });
 
     expect(response.status).toBe(400);
-    expect(response.body.error).toBe('Invalid request data');
-    expect(response.body.details).toBeDefined();
+    expect(response.body.error).toBe('INVALID_REQUEST');
+    expect(response.body.message).toBeDefined();
   });
 
   it('should return 400 when texts is empty array', async () => {
@@ -55,10 +56,11 @@ describe('POST /api/v1/translate', () => {
         targetLanguage: 'ru',
         texts: [],
         translatorApp: 'mock',
+        llm: null,
       });
 
     expect(response.status).toBe(400);
-    expect(response.body.error).toBe('Invalid request data');
+    expect(response.body.error).toBe('INVALID_REQUEST');
   });
 
   it('should successfully translate texts array using mock translator', async () => {
@@ -74,6 +76,7 @@ describe('POST /api/v1/translate', () => {
         targetLanguage: 'ru',
         texts: ['Cat', 'Dog'],
         translatorApp: 'mock',
+        llm: null,
       });
 
     expect(response.status).toBe(200);
@@ -81,7 +84,7 @@ describe('POST /api/v1/translate', () => {
       translations: ['[MOCK: en -> ru] Cat', '[MOCK: en -> ru] Dog'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock', undefined);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock', null);
     expect(mockTranslator.translate).toHaveBeenCalledWith(['Cat', 'Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(2);
@@ -105,6 +108,7 @@ describe('POST /api/v1/translate', () => {
         targetLanguage: 'ru',
         texts: ['Cat', 'Dog'],
         translatorApp: 'googletranslate',
+        llm: null,
       });
 
     expect(response.status).toBe(200);
@@ -112,7 +116,7 @@ describe('POST /api/v1/translate', () => {
       translations: ['Кот', 'Собака'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate', undefined);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate', null);
     expect(googleMock.translate).toHaveBeenCalledWith(['Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(1);

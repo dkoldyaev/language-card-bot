@@ -45,8 +45,10 @@ describe('dictionaryWorker - add_word job handling', () => {
       ok: true,
       json: async () => ({
         definitions: [
-          { text: 'a round edible fruit produced by an apple tree' },
-          { text: 'the tree that bears apple fruit' },
+          [
+            { text: 'a round edible fruit produced by an apple tree', tags: [], partOfSpeech: 'noun', levels: [] },
+            { text: 'the tree that bears apple fruit', tags: [], partOfSpeech: 'noun', levels: [] },
+          ],
         ],
       }),
     } as never);

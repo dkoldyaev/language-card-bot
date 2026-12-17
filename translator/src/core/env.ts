@@ -4,15 +4,15 @@ import { z } from 'zod';
 dotenv.config();
 
 const envSchema = z.object({
-  PORT: z.string(),
-  GOOGLE_TRANSLATE_API_KEY: z.string().optional(),
-  LARA_ACCESS_KEY_ID: z.string().optional(),
-  LARA_ACCESS_KEY_SECRET: z.string().optional(),
-  LLM_SERVICE_URL: z.string().optional(),
+  PORT: z.string().min(1),
+  GOOGLE_TRANSLATE_API_KEY: z.string().min(1),
+  LARA_ACCESS_KEY_ID: z.string().min(1),
+  LARA_ACCESS_KEY_SECRET: z.string().min(1),
+  LLM_SERVICE_URL: z.string().min(1),
   LLM_PROVIDER: z.enum(['mistral', 'gemini', 'mock']),
-  LLM_MODEL: z.string(),
-  MOCK_TIMEOUT: z.string().optional(),
-  CACHE_URL: z.string(),
+  LLM_MODEL: z.string().min(1),
+  MOCK_TIMEOUT: z.string().regex(/^\d+$/).transform(Number),
+  CACHE_URL: z.string().min(1),
   APP_TYPE: z.enum(['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini']),
 });
 

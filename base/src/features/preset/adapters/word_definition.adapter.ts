@@ -31,7 +31,7 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
     let definitionsCount = 0;
     const newWordsAdded: DictionaryAddProcessingItem[] = [];
 
-    const wordsTexts = Array.from(new Set(items.map((item) => item.word.trim().toLowerCase())));
+    const wordsTexts = Array.from(new Set(items.map((item) => item.word)));
     const existingWordsList = await prisma.word.findMany({
       where: {
         dictionaryId,
@@ -131,27 +131,14 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
     const defIdsToLink: number[] = [];
 
     for (const item of items) {
-      const wordText = item.word.trim().toLowerCase();
-      const word = existingWordsMap.get(wordText);
-      if (!word) continue;
+      const word = existingWordsMap.get(item.word);
+      if (!word) {
+        throw new Error(`Word "${item.word}" of preset #${preset.id} was neither found nor created`);
+      }
 
       for (const def of item.definitions) {
-        let defText = '';
-        let defTranslation: string | undefined;
-
-        if (typeof def === 'string') {
-          defText = def.trim();
-        } else if (def && typeof def === 'object') {
-          defText = typeof def.text === 'string' ? def.text.trim() : '';
-          if (def.translations && typeof def.translations === 'object') {
-            defTranslation = def.translations[baseLang] || def.translations[baseLang.toUpperCase()];
-          }
-          if (!defTranslation && typeof def.translation === 'string') {
-            defTranslation = def.translation.trim();
-          }
-        }
-
-        if (!defText) continue;
+        const defText = def.text;
+        const defTranslation: string | undefined = def.translations[baseLang];
 
         const existingDef = word.definitions.find(
           (d) => d.text.toLowerCase() === defText.toLowerCase()

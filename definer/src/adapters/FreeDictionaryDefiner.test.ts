@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FreeDictionaryDefiner } from './FreeDictionaryDefiner';
 
+const definerOptions = {
+  translatorApiUrl: 'http://translator:3001/api/v1/translate',
+  translatorAppType: 'mock',
+  llmServiceUrl: 'http://llm:3003/api/v1/generate',
+  llmProvider: 'mistral',
+  llmModel: 'open-mistral-nemo',
+  translatorLlm: null,
+} as const;
+
 describe('FreeDictionaryDefiner', () => {
   const originalFetch = global.fetch;
 
@@ -27,9 +36,14 @@ describe('FreeDictionaryDefiner', () => {
 
     const mockLLMResponse = {
       data: {
-        levelsByIndex: [
-          { index: 1, levels: ['A1', 'A2'] },
-          { index: 2, levels: ['B1'] },
+        words: [
+          {
+            wordIndex: 1,
+            definitionsByIndex: [
+              { definitionIndex: 1, tags: [], levels: ['A1', 'A2'] },
+              { definitionIndex: 2, tags: [], levels: ['B1'] },
+            ],
+          },
         ],
       },
     };
@@ -50,13 +64,7 @@ describe('FreeDictionaryDefiner', () => {
 
     global.fetch = mockFetch;
 
-    const definer = new FreeDictionaryDefiner({
-      translatorApiUrl: 'http://translator:3001/api/v1/translate',
-      translatorAppType: 'mock',
-      llmServiceUrl: 'http://llm:3003/api/v1/generate',
-      llmProvider: 'mistral',
-      llmModel: 'open-mistral-nemo',
-    });
+    const definer = new FreeDictionaryDefiner(definerOptions);
 
     const result = await definer.define('dog', 'en');
 
@@ -74,7 +82,8 @@ describe('FreeDictionaryDefiner', () => {
     expect(parsedLLMBody.model).toBe('open-mistral-nemo');
     expect(parsedLLMBody.prompt).toContain('dog');
     expect(parsedLLMBody.prompt).toContain('A domesticated carnivorous mammal');
-    expect(parsedLLMBody.jsonFormat).toBeDefined();
+    expect(parsedLLMBody.serviceTier).toBe('standard');
+    expect(parsedLLMBody.jsonSchema.properties.words.items.required).toEqual(['wordIndex', 'definitionsByIndex']);
 
     expect(result).toEqual([
       {
@@ -107,9 +116,14 @@ describe('FreeDictionaryDefiner', () => {
 
     const mockLLMResponse = {
       data: {
-        levelsByIndex: [
-          { index: 1, levels: ['A1'] },
-          { index: 2, levels: ['A2'] },
+        words: [
+          {
+            wordIndex: 1,
+            definitionsByIndex: [
+              { definitionIndex: 1, tags: [], levels: ['A1'] },
+              { definitionIndex: 2, tags: [], levels: ['A2'] },
+            ],
+          },
         ],
       },
     };
@@ -141,13 +155,7 @@ describe('FreeDictionaryDefiner', () => {
 
     global.fetch = mockFetch;
 
-    const definer = new FreeDictionaryDefiner({
-      translatorApiUrl: 'http://translator:3001/api/v1/translate',
-      translatorAppType: 'mock',
-      llmServiceUrl: 'http://llm:3003/api/v1/generate',
-      llmProvider: 'mistral',
-      llmModel: 'open-mistral-nemo',
-    });
+    const definer = new FreeDictionaryDefiner(definerOptions);
 
     const result = await definer.define('собака', 'ru');
 
@@ -200,7 +208,7 @@ describe('FreeDictionaryDefiner', () => {
     });
     global.fetch = mockFetch;
 
-    const definer = new FreeDictionaryDefiner();
+    const definer = new FreeDictionaryDefiner(definerOptions);
     const result = await definer.define('nonexistentword123', 'en');
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -215,7 +223,7 @@ describe('FreeDictionaryDefiner', () => {
     });
     global.fetch = mockFetch;
 
-    const definer = new FreeDictionaryDefiner();
+    const definer = new FreeDictionaryDefiner(definerOptions);
     const result = await definer.define('empty', 'ru');
 
     // Should not call translator or LLM because definitions array is empty
@@ -240,7 +248,7 @@ describe('FreeDictionaryDefiner', () => {
 
     global.fetch = mockFetch;
 
-    const definer = new FreeDictionaryDefiner();
+    const definer = new FreeDictionaryDefiner(definerOptions);
     const result = await definer.define('test', 'fr');
 
     expect(mockFetch).toHaveBeenCalledTimes(2);

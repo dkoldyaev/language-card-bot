@@ -5,7 +5,7 @@ import { AppCard, AppChip, AppSelect, CardHeader, EmptyState, Grid, IconBadge, N
 import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import PresetCard from '../../presets/components/PresetCard';
 import { useApplyPreset } from '../../presets/hooks/useApplyPreset';
-import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../../presets/types';
+import type { PresetItem, WordDefinitionPresetItem } from '../../presets/types';
 
 interface DictionaryPresetsProps {
   dictionary?: DictionaryItem;
@@ -34,17 +34,11 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
     const tags = new Set<string>();
     const levels = new Set<string>();
     presets.forEach(p => {
-      if (Array.isArray(p.body)) {
-        p.body.forEach((item: WordDefinitionPresetItem) => {
-          if (Array.isArray(item.definitions)) {
-            item.definitions.forEach((def: PresetDefinitionItem) => {
-              if (def && typeof def === 'object') {
-                if (Array.isArray(def.tags)) def.tags.forEach((t: string) => {tags.add(t.toLowerCase())});
-                if (Array.isArray(def.levels)) def.levels.forEach((l: string) => {levels.add(l.toUpperCase())});
-              }
-            });
-          }
-        });
+      for (const item of p.body) {
+        for (const def of item.definitions) {
+          for (const tag of def.tags) tags.add(tag);
+          for (const level of def.levels) levels.add(level);
+        }
       }
     });
     return {
@@ -57,17 +51,11 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
     return presets.filter(p => {
       const pTags = new Set<string>();
       const pLevels = new Set<string>();
-      if (Array.isArray(p.body)) {
-        p.body.forEach((item: WordDefinitionPresetItem) => {
-          if (Array.isArray(item.definitions)) {
-            item.definitions.forEach((def: PresetDefinitionItem) => {
-              if (def && typeof def === 'object') {
-                if (Array.isArray(def.tags)) def.tags.forEach((t: string) => {pTags.add(t.toLowerCase())});
-                if (Array.isArray(def.levels)) def.levels.forEach((l: string) => {pLevels.add(l.toUpperCase())});
-              }
-            });
-          }
-        });
+      for (const item of p.body) {
+        for (const def of item.definitions) {
+          for (const tag of def.tags) pTags.add(tag);
+          for (const level of def.levels) pLevels.add(level);
+        }
       }
 
       if (selectedLevel !== 'all' && !pLevels.has(selectedLevel.toUpperCase())) return false;

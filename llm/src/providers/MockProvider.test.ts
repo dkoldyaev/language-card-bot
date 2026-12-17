@@ -1,112 +1,114 @@
 import { describe, expect, it } from 'vitest';
+import { assertMatchesSchema, type JsonSchema } from '../core/ILLMProvider';
 import { MockProvider } from './MockProvider';
 
+const str = { type: 'string' };
+const strArray = { type: 'array', items: str };
+function obj(properties: Record<string, unknown>, extra: Record<string, unknown> = {}): JsonSchema {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false, ...extra };
+}
+function arr(items: unknown, extra: Record<string, unknown> = {}): JsonSchema {
+  return { type: 'array', items, ...extra };
+}
+
+/** Generates with the mock and checks the answer against the schema, as the LLM service route does. */
+async function generate(prompt: string, jsonSchema: JsonSchema): Promise<unknown> {
+  const result = await new MockProvider().generate({ prompt, model: 'test-model', jsonSchema, serviceTier: 'standard' });
+  assertMatchesSchema('mock', 'test-model', jsonSchema, result);
+  return result;
+}
+
 describe('MockProvider', () => {
-  it('should return mock definitions when jsonFormat mentions definitions', async () => {
-    const provider = new MockProvider();
-    const result = await provider.generate({
-      prompt: 'hello',
-      model: 'test-model',
-      jsonFormat: 'definitions format',
-    });
-
-    expect(result).toHaveProperty('definitions');
-    expect(Array.isArray(result.definitions)).toBe(true);
-    expect(result.definitions.length).toBeGreaterThan(0);
+  it('returns the asked number of words for a word-list schema', async () => {
+    const result = (await generate('Generate a list of exactly 3 unique words in en', obj({ words: strArray }))) as {
+      words: string[];
+    };
+    expect(result.words).toEqual(['apple', 'banana', 'orange']);
   });
 
-  it('should return mock words when jsonFormat mentions words', async () => {
-    const provider = new MockProvider();
-    const result = await provider.generate({
-      prompt: 'give me 3 words in en',
-      model: 'test-model',
-      jsonFormat: 'words format',
+  it('returns definitions of every listed word for the definer schema', async () => {
+    const schema = obj({
+      words: arr(
+        obj({
+          index: { type: 'integer' },
+          word: str,
+          definitions: arr(obj({ text: str, partOfSpeech: str, tags: strArray, levels: arr({ type: 'string', enum: ['A1', 'B2'] }) })),
+        })
+      ),
     });
-
-    expect(result).toHaveProperty('words');
-    expect(Array.isArray(result.words)).toBe(true);
-    expect(result.words.length).toBe(3);
+    const result = (await generate('Words/phrases:\n[1] "cat"\n[2] "run fast"', schema)) as {
+      words: Array<{ index: number; word: string; definitions: unknown[] }>;
+    };
+    expect(result.words.map((w) => [w.index, w.word])).toEqual([
+      [1, 'cat'],
+      [2, 'run fast'],
+    ]);
+    expect(result.words[0].definitions).toHaveLength(2);
   });
 
-  it('should return filteredDefinitions when jsonFormat mentions filteredDefinitions', async () => {
-    const provider = new MockProvider();
-    const result = await provider.generate({
-      prompt: 'filter definitions: ["def 1", "def 2"]',
-      model: 'test-model',
-      jsonFormat: 'filteredDefinitions format',
+  it('returns levels of every listed definition for the FreeDictionary levels schema', async () => {
+    const schema = obj({
+      words: arr(
+        obj({
+          wordIndex: { type: 'integer' },
+          definitionsByIndex: arr(obj({ definitionIndex: { type: 'integer' }, tags: strArray, levels: strArray })),
+        })
+      ),
     });
-
-    expect(result).toHaveProperty('filteredDefinitions');
-    expect(Array.isArray(result.filteredDefinitions)).toBe(true);
-    expect(result.filteredDefinitions).toEqual(['def 1', 'def 2']);
+    const prompt = 'Intro\n\nWord [1] "cat":\n  1. [noun] a pet\n  2. [verb] to vomit\n\nWord [2] "dog":\n  1. [noun] a pet\n\nOutro';
+    const result = (await generate(prompt, schema)) as {
+      words: Array<{ wordIndex: number; definitionsByIndex: Array<{ definitionIndex: number }> }>;
+    };
+    expect(result.words.map((w) => [w.wordIndex, w.definitionsByIndex.map((d) => d.definitionIndex)])).toEqual([
+      [1, [1, 2]],
+      [2, [1]],
+    ]);
   });
 
-  it('should mask target word with *** in filteredDefinitions', async () => {
-    const provider = new MockProvider();
-    const result = await provider.generate({
-      prompt: 'Target word: "dog"\nDefinitions: ["hot dog is delicious", "A dog barking"]',
-      model: 'test-model',
-      jsonFormat: 'filteredDefinitions format',
-    });
-
-    expect(result).toHaveProperty('filteredDefinitions');
-    expect(result.filteredDefinitions).toEqual(['hot *** is delicious', 'A *** barking']);
-  });
-
-  it('should return generic mock response when format does not mention definitions', async () => {
-    const provider = new MockProvider();
-    const result = await provider.generate({
-      prompt: 'give me an answer',
-      model: 'test-model',
-      jsonFormat: 'generic format',
-    });
-
-    expect(result).toHaveProperty('mock', true);
-    expect(result).toHaveProperty('model', 'test-model');
-  });
-
-  it('should generate full dictionary entries for single-request / Batch API schema', async () => {
-    const provider = new MockProvider();
-    const result = (await provider.generate({
-      prompt:
-        'Build a learner\'s dictionary of exactly 3 unique words in language "en" strictly for CEFR proficiency level "A2". Do not include any of the following words: apple.',
-      model: 'mock',
-      jsonFormat: {
-        type: 'object',
-        properties: {
-          words: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                word: { type: 'string' },
-                definitions: {
-                  type: 'array',
-                  minItems: 3,
-                  maxItems: 3,
-                  items: {
-                    type: 'object',
-                    properties: {
-                      text: { type: 'string' },
-                      translations: {
-                        type: 'object',
-                        properties: { ru: { type: 'string' }, de: { type: 'string' } },
-                        required: ['ru', 'de'],
-                      },
-                    },
-                    required: ['text', 'translations'],
-                  },
-                },
-              },
-              required: ['word', 'definitions'],
-            },
-          },
-        },
-        required: ['words'],
+  it('masks the target word in filtered definitions and rewrites all-mask ones', async () => {
+    const schema = obj({ results: arr(obj({ word: str, filteredDefinitions: strArray })) });
+    const items = [{ word: 'dog', definitions: ['hot dog is delicious', 'A dog barking', 'dog'] }];
+    const prompt = `evaluate the following definitions for the words:\n${JSON.stringify(items, null, 2)}\n\nTasks:\n...`;
+    const result = (await generate(prompt, schema)) as { results: Array<{ word: string; filteredDefinitions: string[] }> };
+    expect(result.results).toEqual([
+      {
+        word: 'dog',
+        filteredDefinitions: ['hot *** is delicious', 'A *** barking', 'A mock learner definition explaining *** (test-model)'],
       },
-    })) as { words: Array<{ word: string; definitions: Array<{ text: string; translations: Record<string, string> }> }> };
+    ]);
+  });
 
-    expect(result.words).toHaveLength(3);
+  it('translates every listed text for the translator schema', async () => {
+    const result = await generate('Translate...\n\nTexts:\n["one", "two"]', obj({ translations: strArray }));
+    expect(result).toEqual({ translations: ['[Mock LLM: test-model] one', '[Mock LLM: test-model] two'] });
+  });
+
+  it('returns English keyword sets with the target word first', async () => {
+    const prompt = 'Extract keywords for the target word "plane" based on its definition:\n"a flying vehicle with wings"';
+    const result = await generate(prompt, obj({ keywordSets: arr(strArray) }));
+    expect(result).toEqual({ keywordSets: [['plane'], ['flying'], ['vehicle'], ['with']] });
+  });
+
+  it('answers an unknown schema with a value built from the schema', async () => {
+    const schema = obj({ title: str, count: { type: 'number' }, level: { type: 'string', enum: ['A1', 'A2'] }, tags: strArray });
+    expect(await generate('anything', schema)).toEqual({ title: 'mock', count: 1, level: 'A1', tags: ['mock'] });
+  });
+
+  it('generates full dictionary entries for the single-request schema', async () => {
+    const schema = obj({
+      words: arr(
+        obj({
+          word: str,
+          definitions: arr(obj({ text: str, translations: obj({ ru: str, de: str }) }), { maxItems: 3 }),
+        })
+      ),
+    });
+    const prompt =
+      'Build a learner\'s dictionary of exactly 3 unique words in language "en" strictly for CEFR proficiency level "A2". Do not include any of the following words: apple.\n2. Give exactly 3 definition(s)';
+    const result = (await generate(prompt, schema)) as {
+      words: Array<{ word: string; definitions: Array<{ text: string; translations: Record<string, string> }> }>;
+    };
+
     expect(result.words.map((w) => w.word)).toEqual(['banana', 'orange', 'water']);
     for (const item of result.words) {
       expect(item.definitions).toHaveLength(3);

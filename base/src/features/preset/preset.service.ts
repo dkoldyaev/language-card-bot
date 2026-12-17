@@ -1,4 +1,4 @@
-import { type Preset, Prisma } from '@prisma/client';
+import type { Preset } from '@prisma/client';
 import { invalidateKeysByPattern, redisClient } from '../../core/cache';
 import { prisma } from '../../prisma';
 import { type LanguageCode, LanguageCodeSchema } from '../../types/language';
@@ -82,15 +82,13 @@ export async function createPreset(data: CreatePresetInput): Promise<PresetDto> 
   if (!forLanguage) {
     throw new Error('for_language or forLanguage is required');
   }
-  const type = data.type || 'word-definition';
-
   const preset = await prisma.preset.create({
     data: {
       title: data.title,
       description: data.description ?? null,
       forLanguage,
-      type,
-      body: data.body ?? Prisma.JsonNull,
+      type: data.type,
+      body: data.body,
     },
   });
 
@@ -109,7 +107,7 @@ export async function updatePreset(id: number, data: UpdatePresetInput): Promise
       ...(data.description !== undefined && { description: data.description }),
       ...(forLanguage && { forLanguage }),
       ...(data.type && { type: data.type }),
-      ...(data.body !== undefined && { body: data.body ?? Prisma.JsonNull }),
+      ...(data.body !== undefined && { body: data.body }),
     },
   });
 

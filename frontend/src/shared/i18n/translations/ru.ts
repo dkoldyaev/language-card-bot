@@ -209,7 +209,6 @@ const ru = {
   'presets.previewLangInfo': 'Язык: {{lang}} • Всего слов: {{count}}',
   'presets.closeBtn': 'Закрыть',
   'presets.addThisPresetBtn': 'Добавить этот пресет',
-  'presets.noDefinitions': 'Нет определения',
 
   // Presets Page
   'presets.catalogTitle': 'Каталог пресетов',

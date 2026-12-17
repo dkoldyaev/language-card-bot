@@ -321,7 +321,7 @@ describe('Preset Batch Task Chained BullMQ Jobs', () => {
       description: null,
       forLanguage: 'en',
       type: 'word-definition',
-      body: [{ word: 'old_word', definitions: ['Old untranslated definition'] }],
+      body: [{ word: 'old_word', definitions: [{ text: 'Old untranslated definition', translations: {}, tags: [], levels: [] }] }],
       createdAt: new Date(),
       updatedAt: new Date(),
     } as Preset);
@@ -399,11 +399,11 @@ describe('Preset Batch Task Chained BullMQ Jobs', () => {
         body: [
           {
             word: 'old_word',
-            definitions: [{ text: 'Old untranslated definition', translations: { ru: '[ru] Old untranslated definition' } }],
+            definitions: [{ text: 'Old untranslated definition', translations: { ru: '[ru] Old untranslated definition' }, tags: [], levels: [] }],
           },
           {
             word: 'new_word',
-            definitions: [{ text: 'Fresh definition', translations: { ru: 'Свежее определение' } }],
+            definitions: [{ text: 'Fresh definition', translations: { ru: 'Свежее определение' }, tags: [], levels: [] }],
           },
         ],
       },

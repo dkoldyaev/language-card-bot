@@ -1,10 +1,12 @@
 
 import { type Job, Worker } from 'bullmq';
 import IORedis from 'ioredis';
+import { defineTexts } from '../../core/definer_client';
 import { env } from '../../core/env';
 import { appEvents, Events } from '../../core/events';
+import { translateTexts } from '../../core/translator_client';
 import { prisma } from '../../prisma';
-import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
+import { type LanguageCode, LanguageCodeSchema, SUPPORTED_LANGUAGES } from '../../types/language';
 import { invalidateDashboardCache } from '../dashboard/dashboard.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type {
@@ -13,14 +15,6 @@ import type {
 } from '../event_bus/event_bus.type';
 import { enqueueFetchImages } from '../image/image.queue';
 import { DICTIONARY_JOB_ATTEMPTS, enqueueFetchTranslations } from './add_word.queue';
-
-interface DefinerWorkerResponse {
-  definitions: Array<string | { text: string }>;
-}
-
-interface TranslatorWorkerResponse {
-  translations: string[];
-}
 
 function toLanguageCode(lang: string): LanguageCode | undefined {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(lang)
@@ -31,8 +25,6 @@ function toLanguageCode(lang: string): LanguageCode | undefined {
 const redisUrl = env.REDIS_URL;
 export const workerConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
-const DEFINER_API_URL = env.DEFINER_API_URL;
-const TRANSLATOR_API_URL = env.TRANSLATOR_API_URL;
 
 export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) => {
   if (job.name === 'fetchDefinitions') {
@@ -134,41 +126,22 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       throw new Error(`Dictionary languages not found for word ${wordId}`);
     }
 
-    const translatorRes = await fetch(TRANSLATOR_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sourceLanguage: srcLang,
-        targetLanguage: tgtLang,
-        texts: defsToTranslate.map(d => d.text),
-        translatorApp: env.TRANSLATOR_APP_TYPE
-      })
+    const translatedTexts = await translateTexts({
+      texts: defsToTranslate.map((d) => d.text),
+      sourceLanguage: LanguageCodeSchema.parse(srcLang),
+      targetLanguage: LanguageCodeSchema.parse(tgtLang),
+      translator: { app: env.TRANSLATOR_APP_TYPE, llm: null },
     });
-
-    if (!translatorRes.ok) {
-      throw new Error(`Translator API error for word ${wordId}: ${await translatorRes.text()}`);
-    }
-
-    const translatorData = (await translatorRes.json()) as TranslatorWorkerResponse;
-    const translatedTexts = translatorData.translations;
-
-    if (!Array.isArray(translatedTexts) || translatedTexts.length !== defsToTranslate.length) {
-      throw new Error(`Translator API returned mismatched translations count: expected ${defsToTranslate.length}, got ${translatedTexts?.length}`);
-    }
 
     // Save translations (batch upsert via transaction)
     await prisma.$transaction(
-      defsToTranslate.map((def, i) => {
-        const translatedText = translatedTexts[i];
-        if (typeof translatedText !== 'string') {
-          throw new Error(`Invalid translation received for definition ${def.id}`);
-        }
-        return prisma.definitionTranslation.upsert({
+      defsToTranslate.map((def, i) =>
+        prisma.definitionTranslation.upsert({
           where: { definitionId: def.id },
-          update: { text: translatedText },
-          create: { definitionId: def.id, text: translatedText },
-        });
-      })
+          update: { text: translatedTexts[i] },
+          create: { definitionId: def.id, text: translatedTexts[i] },
+        })
+      )
     );
 
     // The dashboard lists words needing attention with their translations.
@@ -192,21 +165,10 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
  * NOT_FOUND when the definer knows none. A definer error throws, so the job is tried again.
  */
 async function fetchAndSaveDefinitions(wordId: number, wordText: string, language: string) {
-  const definerRes = await fetch(DEFINER_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      language,
-      text: wordText,
-      definerApp: env.DEFINER_APP_TYPE
-    })
+  const [definitions] = await defineTexts([wordText], LanguageCodeSchema.parse(language), {
+    app: env.DEFINER_APP_TYPE,
+    llm: null,
   });
-
-  if (!definerRes.ok) {
-    throw new Error(`Definer API error: ${await definerRes.text()}`);
-  }
-
-  const { definitions } = (await definerRes.json()) as DefinerWorkerResponse;
 
   if (definitions.length === 0) {
     await prisma.word.updateMany({ where: { id: wordId }, data: { definitionsStatus: 'NOT_FOUND' } });
@@ -215,10 +177,7 @@ async function fetchAndSaveDefinitions(wordId: number, wordText: string, languag
 
   const [saved] = await prisma.$transaction([
     prisma.definition.createManyAndReturn({
-      data: definitions.map((def) => ({
-        text: typeof def === 'string' ? def : def.text,
-        wordId,
-      })),
+      data: definitions.map((def) => ({ text: def.text, wordId })),
       select: { id: true, text: true },
     }),
     prisma.word.update({ where: { id: wordId }, data: { definitionsStatus: 'READY' } }),

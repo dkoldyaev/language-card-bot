@@ -26,9 +26,6 @@ export class PexelsImageAdapter implements IImageGenerator {
   private readonly apiKey: string;
 
   constructor() {
-    if (!env.PEXELS_API_KEY || env.PEXELS_API_KEY.trim() === '') {
-      throw new Error('PEXELS_API_KEY is required for PexelsImageAdapter');
-    }
     this.apiKey = env.PEXELS_API_KEY;
   }
 

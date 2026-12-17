@@ -36,7 +36,30 @@ describe('LLMAdapter', () => {
     const calledBody = JSON.parse(String(requestInit.body));
     expect(calledBody.prompt).toContain('"Cat"');
     expect(calledBody.prompt).toContain('"Dog"');
-    expect(calledBody.jsonFormat.properties.translations.type).toBe('array');
+    expect(calledBody.serviceTier).toBe('standard');
+    expect(calledBody.jsonSchema).toEqual({
+      type: 'object',
+      properties: {
+        translations: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The translated texts in the target language in the exact same order',
+        },
+      },
+      required: ['translations'],
+      additionalProperties: false,
+    });
+  });
+
+  it('should throw when the LLM returns a different number of translations', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ data: { translations: ['Кот'] } }),
+    } as unknown as Response);
+
+    const adapter = new LLMAdapter({ provider: 'mock', model: 'test-model', llmServiceUrl: 'http://llm:3003/api/v1/generate' });
+
+    await expect(adapter.translate(['Cat', 'Dog'], 'en', 'ru')).rejects.toThrow('LLM returned 1 translation(s) for 2 text(s)');
   });
 
   it('should return empty array for empty input', async () => {

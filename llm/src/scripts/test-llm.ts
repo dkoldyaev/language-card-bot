@@ -7,7 +7,7 @@ dotenv.config();
 
 import { z } from 'zod';
 import { env } from '../core/env';
-import type { LLMProviderType } from '../core/ILLMProvider';
+import { findStrictSchemaViolations, type JsonSchema, type LLMProviderType } from '../core/ILLMProvider';
 import { LLMProviderFactory } from '../core/LLMProviderFactory';
 
 function printUsage() {
@@ -23,19 +23,20 @@ Options:
   --prompt, -p <text>                   Prompt to send to LLM
   --provider <type>                     Provider: 'mistral' | 'gemini' | 'mock'
   --model, -m <model>                   Model identifier (e.g. open-mistral-nemo, gemini-1.5-flash)
-  --format, --json-format, -f <desc>    Required JSON format schema or text description
+  --format, --json-format, -f <schema>  Required strict JSON Schema of the answer (every object: all properties
+                                        required, additionalProperties false)
   --url, --http [endpoint]              Send HTTP POST to running LLM service instead of direct execution
   --help, -h                            Show this help message
 
 Examples:
   # Direct test using Mistral
-  npm run llm:cli -- --provider mistral --model open-mistral-nemo --prompt "List 3 colors" --format '{"colors": "string[]"}'
+  npm run llm:cli -- --provider mistral --model open-mistral-nemo --prompt "List 3 colors" --format '{"type":"object","properties":{"colors":{"type":"array","items":{"type":"string"}}},"required":["colors"],"additionalProperties":false}'
 
   # Direct test using Mock provider
-  npm run llm:cli -- --provider mock --model mock --prompt "Hello" --format '{"message": "string"}'
+  npm run llm:cli -- --provider mock --model mock --prompt "Hello" --format '{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false}'
 
   # Test running HTTP service
-  npm run llm:cli -- --provider mock --model mock --prompt "Hello" --format '{"message": "string"}' --http
+  npm run llm:cli -- --provider mock --model mock --prompt "Hello" --format '{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false}' --http
 `);
 }
 
@@ -43,7 +44,8 @@ interface ParsedArgs {
   prompt: string;
   provider: LLMProviderType;
   model: string;
-  jsonFormat: string | Record<string, unknown>;
+  jsonSchema: JsonSchema;
+  serviceTier: 'standard';
   httpUrl: string;
 }
 
@@ -124,21 +126,28 @@ function parseArgs(): ParsedArgs {
     process.exit(1);
   }
 
-  let finalFormat: string | Record<string, unknown> = parsed.data.jsonFormat;
+  let jsonSchema: unknown;
   try {
-    const jsonParsed: unknown = JSON.parse(parsed.data.jsonFormat);
-    if (typeof jsonParsed === 'object' && jsonParsed !== null && !Array.isArray(jsonParsed)) {
-      finalFormat = jsonParsed as Record<string, unknown>;
-    }
-  } catch {
-    // Keep string format description
+    jsonSchema = JSON.parse(parsed.data.jsonFormat);
+  } catch (err: unknown) {
+    console.error(`❌ --format is not JSON: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const violations = findStrictSchemaViolations(jsonSchema);
+  if (violations.length > 0) {
+    console.error('❌ --format is not a strict JSON Schema:');
+    violations.forEach((violation) => {
+      console.error(`  - ${violation}`);
+    });
+    process.exit(1);
   }
 
   return {
     prompt: parsed.data.prompt,
     provider: parsed.data.provider,
     model: parsed.data.model,
-    jsonFormat: finalFormat,
+    jsonSchema: jsonSchema as JsonSchema,
+    serviceTier: 'standard',
     httpUrl: parsed.data.httpUrl,
   };
 }
@@ -154,7 +163,8 @@ async function runHttpTest(args: ParsedArgs): Promise<unknown> {
       prompt: args.prompt,
       provider: args.provider,
       model: args.model,
-      jsonFormat: args.jsonFormat,
+      jsonSchema: args.jsonSchema,
+      serviceTier: args.serviceTier,
     }),
   });
 
@@ -172,7 +182,8 @@ async function runDirectTest(args: ParsedArgs): Promise<unknown> {
   return await provider.generate({
     prompt: args.prompt,
     model: args.model,
-    jsonFormat: args.jsonFormat,
+    jsonSchema: args.jsonSchema,
+    serviceTier: args.serviceTier,
   });
 }
 
@@ -184,7 +195,7 @@ async function main() {
   console.log(`  Provider:   ${args.provider}`);
   console.log(`  Model:      ${args.model}`);
   console.log(`  Prompt:     ${args.prompt}`);
-  console.log(`  Format:     ${typeof args.jsonFormat === 'string' ? args.jsonFormat : JSON.stringify(args.jsonFormat)}`);
+  console.log(`  Schema:     ${JSON.stringify(args.jsonSchema)}`);
   if (args.httpUrl) console.log(`  Endpoint:   ${args.httpUrl}`);
   console.log(`────────────────────────────────────────\n`);
 

@@ -6,17 +6,21 @@ import { SUPPORTED_LANGUAGES } from '../types/language';
 
 const router = Router();
 
-const LlmOverrideSchema = z.object({
+const LlmOverrideSchema = z.strictObject({
   provider: z.enum(['mistral', 'gemini', 'mock'] as const),
   model: z.string().min(1),
 });
 
-const TranslateRequestSchema = z.object({
+/**
+ * POST /api/v1/translate → `{ translations }`: one translation per text, in the order of `texts`.
+ * `llm` is the caller's LLM for this request, or null to use this service's env LLM.
+ */
+const TranslateRequestSchema = z.strictObject({
   sourceLanguage: z.enum(SUPPORTED_LANGUAGES),
   targetLanguage: z.enum(SUPPORTED_LANGUAGES),
-  texts: z.array(z.string().min(1)).min(1, 'Texts array must not be empty'),
+  texts: z.array(z.string().min(1)).min(1),
   translatorApp: z.enum(['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini'] as const),
-  llm: LlmOverrideSchema.optional(),
+  llm: LlmOverrideSchema.nullable(),
 });
 
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -24,10 +28,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
     const parseResult = TranslateRequestSchema.safeParse(req.body);
     
     if (!parseResult.success) {
-      res.status(400).json({
-        error: 'Invalid request data',
-        details: parseResult.error.issues,
-      });
+      res.status(400).json({ error: 'INVALID_REQUEST', message: z.prettifyError(parseResult.error) });
       return;
     }
 

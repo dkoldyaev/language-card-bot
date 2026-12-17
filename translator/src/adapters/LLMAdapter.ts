@@ -1,12 +1,16 @@
 import { z } from 'zod';
-import { env } from '../core/env';
 import type { ITranslator } from '../core/ITranslator';
+import { generateStructured } from '../core/llm_client';
 import type { LanguageCode } from '../types/language';
 
+const translationsAnswerSchema = z.strictObject({
+  translations: z.array(z.string()).describe('The translated texts in the target language in the exact same order'),
+});
+
 export interface LLMAdapterOptions {
-  provider?: 'mistral' | 'gemini' | 'mock';
-  model?: string;
-  llmServiceUrl?: string;
+  provider: 'mistral' | 'gemini' | 'mock';
+  model: string;
+  llmServiceUrl: string;
 }
 
 export class LLMAdapter implements ITranslator {
@@ -14,14 +18,10 @@ export class LLMAdapter implements ITranslator {
   private model: string;
   private llmServiceUrl: string;
 
-  constructor(options: LLMAdapterOptions = {}) {
-    this.provider = options.provider || env.LLM_PROVIDER;
-    this.model = options.model || env.LLM_MODEL;
-    const url = options.llmServiceUrl || env.LLM_SERVICE_URL;
-    if (!url) {
-      throw new Error('LLM_SERVICE_URL is required for LLMAdapter');
-    }
-    this.llmServiceUrl = url;
+  constructor(options: LLMAdapterOptions) {
+    this.provider = options.provider;
+    this.model = options.model;
+    this.llmServiceUrl = options.llmServiceUrl;
   }
 
   async translate(texts: string[], sourceLang: LanguageCode, targetLang: LanguageCode): Promise<string[]> {
@@ -31,54 +31,14 @@ export class LLMAdapter implements ITranslator {
 
     const prompt = `Please translate the following array of texts from "${sourceLang}" into "${targetLang}". Return only the translations in the exact same order as the input array, without explanations.\n\nTexts:\n${JSON.stringify(texts, null, 2)}`;
 
-    const jsonFormat = {
-      type: 'object',
-      properties: {
-        translations: {
-          type: 'array',
-          items: {
-            type: 'string',
-          },
-          description: 'The translated texts in the target language in the exact same order',
-        },
-      },
-      required: ['translations'],
-      additionalProperties: false,
-    };
-
-    const response = await fetch(this.llmServiceUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        prompt,
-        provider: this.provider,
-        model: this.model,
-        jsonFormat,
-      }),
+    const { translations } = await generateStructured(this.llmServiceUrl, translationsAnswerSchema, prompt, {
+      provider: this.provider,
+      model: this.model,
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`LLM service error (${response.status}): ${errorText}`);
+    if (translations.length !== texts.length) {
+      throw new Error(`LLM returned ${translations.length} translation(s) for ${texts.length} text(s)`);
     }
-
-    const responseSchema = z.object({
-      data: z.object({
-        translations: z.array(z.string()).optional(),
-        translatedTexts: z.array(z.string()).optional()
-      }).optional()
-    });
-    const data = responseSchema.parse(await response.json());
-
-    const result = data?.data?.translations ?? data?.data?.translatedTexts;
-
-    if (!Array.isArray(result)) {
-      throw new Error('Unexpected response format from LLM service: missing translations array');
-    }
-
-    return result.map((t) => String(t).trim());
+    return translations;
   }
 }
 

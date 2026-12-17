@@ -21,9 +21,6 @@ export class UnsplashImageAdapter implements IImageGenerator {
   private readonly accessKey: string;
 
   constructor() {
-    if (!env.UNSPLASH_ACCESS_KEY || env.UNSPLASH_ACCESS_KEY.trim() === '') {
-      throw new Error('UNSPLASH_ACCESS_KEY is required for UnsplashImageAdapter');
-    }
     this.accessKey = env.UNSPLASH_ACCESS_KEY;
   }
 

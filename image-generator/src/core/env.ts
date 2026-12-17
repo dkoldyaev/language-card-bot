@@ -4,7 +4,7 @@ import { z } from 'zod';
 dotenv.config();
 
 const envSchema = z.object({
-  PORT: z.string(),
+  PORT: z.string().min(1),
   IMAGE_GENERATOR_PROVIDER: z.enum([
     'mock',
     'unsplash',
@@ -12,12 +12,12 @@ const envSchema = z.object({
     'pixabay',
     'wikimedia',
   ]),
-  CACHE_URL: z.string(),
-  MOCK_TIMEOUT: z.string().optional(),
-  UNSPLASH_ACCESS_KEY: z.string().optional(),
-  PEXELS_API_KEY: z.string().optional(),
-  PIXABAY_API_KEY: z.string().optional(),
-  WIKIMEDIA_USER_AGENT: z.string().optional(),
+  CACHE_URL: z.string().min(1),
+  MOCK_TIMEOUT: z.string().regex(/^\d+$/).transform(Number),
+  UNSPLASH_ACCESS_KEY: z.string().min(1),
+  PEXELS_API_KEY: z.string().min(1),
+  PIXABAY_API_KEY: z.string().min(1),
+  WIKIMEDIA_USER_AGENT: z.string().min(1),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

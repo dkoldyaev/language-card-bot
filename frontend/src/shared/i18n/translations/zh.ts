@@ -183,7 +183,6 @@ const zh = {
   'presets.previewLangInfo': '语言: {{lang}} • 单词总数: {{count}}',
   'presets.closeBtn': '关闭',
   'presets.addThisPresetBtn': '添加此预设',
-  'presets.noDefinitions': '无释义',
 
   // Presets Page
   'presets.catalogTitle': '预设目录',
