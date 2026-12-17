@@ -137,7 +137,14 @@ export default function PresetsPage() {
     setFormDescription('');
     setFormLanguage('es');
     setFormType('word-definition');
-    setFormBody('[\n  {\n    "word": "hola",\n    "definitions": ["an informal greeting"]\n  }\n]');
+    // The strict preset body format: an empty `translations` is filled in when the preset is applied
+    setFormBody(
+      JSON.stringify(
+        [{ word: 'hola', definitions: [{ text: 'an informal greeting', translations: {}, tags: [], levels: [] }] }],
+        null,
+        2,
+      ),
+    );
     setFormError(null);
     setDialogOpen(true);
   };
