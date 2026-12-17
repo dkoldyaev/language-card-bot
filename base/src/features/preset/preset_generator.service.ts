@@ -1013,6 +1013,21 @@ export async function loadExistingPresetForUpdate(
   return { preset: existingPreset, existingWords, existingBodyList };
 }
 
+/**
+ * The run collected no words. Saving would leave an empty preset in the catalog (shown to
+ * learners as a set with nothing to learn), so the run fails instead.
+ */
+export class EmptyPresetError extends Error {
+  constructor(language: LanguageCode, presetId: number | undefined) {
+    super(
+      presetId
+        ? `No new words were collected for preset #${presetId} ("${language}"); the preset was left unchanged.`
+        : `No words were collected for a "${language}" preset; nothing was saved. Check the LLM, definer and level filter output above.`
+    );
+    this.name = 'EmptyPresetError';
+  }
+}
+
 export async function finalizePreset(options: {
   language: LanguageCode;
   presetId: number | undefined;
@@ -1039,6 +1054,10 @@ export async function finalizePreset(options: {
     description: customDescription,
     log,
   } = options;
+
+  if (collectedItems.length === 0) {
+    throw new EmptyPresetError(language, presetId);
+  }
 
   if (presetId) {
     log(`Updating preset #${presetId}...`);
