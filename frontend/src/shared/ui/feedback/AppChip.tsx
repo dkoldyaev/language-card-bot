@@ -3,85 +3,93 @@ import type React from 'react';
 import { colorTokens } from '../tokens/colors';
 import { radiusTokens } from '../tokens/radii';
 
-export type AppChipVariant = 'default' | 'primary' | 'secondary' | 'lang' | 'preset' | 'status';
+/**
+ * - default: a neutral tag
+ * - word: a word of the learner's, outlined
+ * - lang: a language code
+ * - count: a small number next to a title
+ * - success / warning / danger / info: a state ("2 definitions", "Not loaded", …)
+ * - preset: marks something that came from a ready set
+ * - primary / secondary: a filled highlight
+ */
+export type AppChipVariant =
+  | 'default'
+  | 'word'
+  | 'lang'
+  | 'count'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'info'
+  | 'preset'
+  | 'primary'
+  | 'secondary';
 
-export interface AppChipProps extends Omit<ChipProps, 'variant'> {
+export interface AppChipProps extends Omit<ChipProps, 'variant' | 'sx' | 'style' | 'className' | 'color' | 'size'> {
   variant?: AppChipVariant;
+  size?: 'small' | 'medium';
 }
 
-export const AppChip: React.FC<AppChipProps> = ({
-  variant = 'default',
-  size = 'small',
-  sx,
-  ...props
-}) => {
-  const getVariantStyles = () => {
-    switch (variant) {
-      case 'lang':
-        return {
-          backgroundColor: (th: Theme) =>
-            alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.2 : 0.1),
-          color: (th: Theme) =>
-            th.palette.mode === 'dark' ? th.palette.primary.light : 'primary.dark',
-          fontWeight: 750,
-          fontSize: '0.72rem',
-        };
-      case 'preset':
-        return {
-          backgroundColor: (th: Theme) =>
-            th.palette.mode === 'dark'
-              ? colorTokens.learningStatus.preset.darkBg
-              : colorTokens.learningStatus.preset.lightBg,
-          color: (th: Theme) =>
-            th.palette.mode === 'dark' ? '#C4B5FD' : colorTokens.learningStatus.preset.color,
-          border: '1px solid',
-          borderColor: (th: Theme) =>
-            alpha(colorTokens.learningStatus.preset.color, th.palette.mode === 'dark' ? 0.35 : 0.2),
-          fontWeight: 700,
-          fontSize: '0.68rem',
-        };
-      case 'status':
-        return {
-          backgroundColor: (th: Theme) =>
-            th.palette.mode === 'dark'
-              ? colorTokens.learningStatus.mastered.darkBg
-              : colorTokens.learningStatus.mastered.lightBg,
-          color: (th: Theme) =>
-            th.palette.mode === 'dark' ? th.palette.success.main : colorTokens.learningStatus.mastered.color,
-          fontWeight: 700,
-          fontSize: '0.7rem',
-        };
-      case 'primary':
-        return {
-          backgroundColor: 'primary.main',
-          color: '#FFFFFF',
-          fontWeight: 700,
-        };
-      case 'secondary':
-        return {
-          backgroundColor: 'secondary.main',
-          color: '#FFFFFF',
-          fontWeight: 700,
-        };
-      default:
-        return {
-          backgroundColor: (th: Theme) =>
-            th.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#F1F3F7',
-          color: 'text.primary',
-          fontWeight: 600,
-        };
-    }
-  };
+const tinted = (palette: 'success' | 'warning' | 'error' | 'info' | 'primary') => ({
+  backgroundColor: (th: Theme) => alpha(th.palette[palette].main, th.palette.mode === 'dark' ? 0.2 : 0.12),
+  color: (th: Theme) => (th.palette.mode === 'dark' ? th.palette[palette].light : th.palette[palette].dark),
+  fontWeight: 750,
+});
 
-  return (
-    <Chip
-      size={size}
-      sx={{
-        borderRadius: `${radiusTokens.sm}px`,
-        ...getVariantStyles(),
-        ...sx,
-      }}
-      {...props}
-    />
-  );
-};
+function variantStyles(variant: AppChipVariant) {
+  switch (variant) {
+    case 'word':
+      return {
+        backgroundColor: 'background.paper',
+        border: '1px solid',
+        borderColor: 'divider',
+        fontWeight: 650,
+        '&.MuiChip-clickable:hover': { borderColor: 'primary.main' },
+      };
+    case 'lang':
+      return { ...tinted('primary'), fontSize: '0.72rem' };
+    case 'count':
+      return { ...tinted('primary'), fontSize: '0.72rem', minWidth: 24, height: 22 };
+    case 'success':
+      return tinted('success');
+    case 'warning':
+      return tinted('warning');
+    case 'danger':
+      return tinted('error');
+    case 'info':
+      return tinted('info');
+    case 'preset':
+      return {
+        backgroundColor: (th: Theme) =>
+          th.palette.mode === 'dark' ? colorTokens.learningStatus.preset.darkBg : colorTokens.learningStatus.preset.lightBg,
+        color: (th: Theme) => (th.palette.mode === 'dark' ? '#C4B5FD' : colorTokens.learningStatus.preset.color),
+        fontWeight: 700,
+        // Preset titles are long ("Preset EN - food (A1) - 25 words"); the tooltip has the rest.
+        maxWidth: { xs: 120, sm: 160 },
+      };
+    case 'primary':
+      return { backgroundColor: 'primary.main', color: '#FFFFFF', fontWeight: 700 };
+    case 'secondary':
+      return { backgroundColor: 'secondary.main', color: '#FFFFFF', fontWeight: 700 };
+    default:
+      return {
+        backgroundColor: (th: Theme) => (th.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#F1F3F7'),
+        color: 'text.primary',
+        fontWeight: 650,
+      };
+  }
+}
+
+/** A short label: a tag, a state, a language, a count. */
+export const AppChip: React.FC<AppChipProps> = ({ variant = 'default', size = 'small', ...props }) => (
+  <Chip
+    size={size}
+    sx={{
+      borderRadius: `${radiusTokens.sm}px`,
+      maxWidth: '100%',
+      '& .MuiChip-icon': { color: 'inherit' },
+      ...variantStyles(variant),
+    }}
+    {...props}
+  />
+);

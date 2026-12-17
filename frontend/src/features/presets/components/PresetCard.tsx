@@ -1,17 +1,6 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
-import {
-  alpha,
-  Box,
-  Chip,
-  CircularProgress,
-  List,
-  ListItem,
-  ListItemText,
-  Tooltip,
-  Typography,
-} from '@mui/material';
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from '../../../shared/i18n';
@@ -21,7 +10,12 @@ import {
   AppChip,
   AppDialog,
   AppIconButton,
-  radiusTokens,
+  CardFooter,
+  Heading,
+  Hint,
+  ListRow,
+  Stack,
+  Text,
 } from '../../../shared/ui';
 import type { PresetDefinitionItem, PresetItem, WordDefinitionPresetItem } from '../types';
 
@@ -74,226 +68,99 @@ export default function PresetCard({
     return translated !== key ? translated : code.toUpperCase();
   };
 
-  const addBtnTooltipText = isIncompatible
-    ? t('presets.noCompatibleDictionaries')
-    : isAdded
-    ? t('presets.alreadyAdded')
-    : '';
+  const addBtnTooltipText = isIncompatible ? t('presets.noCompatibleDictionaries') : isAdded ? t('presets.alreadyAdded') : '';
+  const doneIcon = <CheckCircleRoundedIcon fontSize="small" />;
+
   const addBtn = onAddToDictionary ? (
-    <Tooltip title={addBtnTooltipText}>
-      <span>
-        <AppButton
-          variant="primary"
-          size="small"
-          startIcon={
-            isAdding ? (
-              <CircularProgress size={14} color="inherit" />
-            ) : isAdded ? (
-              <CheckCircleRoundedIcon sx={{ fontSize: 16 }} />
-            ) : (
-              <AddRoundedIcon />
-            )
-          }
-          disabled={isAdding || isAdded || isIncompatible}
-          onClick={() => onAddToDictionary(preset)}
-          sx={{ minWidth: 130 }}
-          title={addBtnTooltipText}
-        >
-          {isAdded
-            ? t('presets.alreadyAdded')
-            : isAdding
-            ? t('presets.addingToDeckBtn')
-            : t('presets.addToDictionaryBtn')}
-        </AppButton>
-      </span>
-    </Tooltip>
+    <Hint title={addBtnTooltipText}>
+      <AppButton
+        size="small"
+        startIcon={isAdded ? doneIcon : <AddRoundedIcon />}
+        loading={isAdding}
+        disabled={isAdded || isIncompatible}
+        onClick={() => onAddToDictionary(preset)}
+      >
+        {isAdded ? t('presets.alreadyAdded') : isAdding ? t('presets.addingToDeckBtn') : t('presets.addToDictionaryBtn')}
+      </AppButton>
+    </Hint>
   ) : onAddToCurrentDictionary ? (
     <AppButton
-      variant="primary"
       size="small"
-      startIcon={
-        isAdding ? (
-          <CircularProgress size={14} color="inherit" />
-        ) : isAlreadyInDictionary ? (
-          <CheckCircleRoundedIcon sx={{ fontSize: 16 }} />
-        ) : (
-          <AddRoundedIcon />
-        )
-      }
-      disabled={isAdding || isAlreadyInDictionary}
+      startIcon={isAlreadyInDictionary ? doneIcon : <AddRoundedIcon />}
+      loading={isAdding}
+      disabled={isAlreadyInDictionary}
       onClick={() => onAddToCurrentDictionary(preset)}
       data-testid={`apply-preset-btn-${preset.id}`}
-      sx={{ minWidth: 130 }}
     >
-      {isAlreadyInDictionary
-        ? t('presets.alreadyAdded')
-        : isAdding
-        ? t('presets.addingToDeckBtn')
-        : t('presets.addToDeckBtn')}
+      {isAlreadyInDictionary ? t('presets.alreadyAdded') : isAdding ? t('presets.addingToDeckBtn') : t('presets.addToDeckBtn')}
     </AppButton>
   ) : null;
 
+  const definitionsOf = (item: WordDefinitionPresetItem) =>
+    item.definitions
+      ?.map((d: PresetDefinitionItem) => (typeof d === 'string' ? d : d && typeof d === 'object' && typeof d.text === 'string' ? d.text : ''))
+      .filter(Boolean)
+      .join('; ') || t('presets.noDefinitions');
+
   return (
     <>
-      <AppCard
-        key={preset.id}
-        data-testid={`preset-card-${preset.id}`}
-        variant="interactive"
-        padding="compact"
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          height: '100%',
-          opacity: isIncompatible ? 0.55 : 1,
-          transition: 'opacity 0.2s ease',
-          // ...(isIncompatible && {
-          //   pointerEvents: 'none',
-          //   '& button': { pointerEvents: 'none' },
-          // }),
-        }}
-      >
-        <Box>
-          {/* Header row: lang chip + type */}
+      <AppCard data-testid={`preset-card-${preset.id}`} variant="interactive" padding="compact" fillHeight dimmed={isIncompatible}>
+        <Stack gap="sm" marginBottom="md">
           {!hideMeta && (
-            <Box
-              sx={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                mb: 1.25,
-              }}
-            >
+            <Stack direction="row" justify="between" align="start" gap="xs">
               <AppChip variant="lang" label={getLangLabel(langCode)} />
-              <Chip
-                label={preset.type}
-                size="small"
-                variant="outlined"
-                sx={{
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  borderRadius: `${radiusTokens.sm}px`,
-                }}
-              />
-            </Box>
+              <AppChip variant="default" label={preset.type} />
+            </Stack>
           )}
-
-          {/* Title */}
-          <Typography
-            variant="subtitle1"
-            component="h4"
-            sx={{ fontWeight: 800, lineHeight: 1.25, mb: preset.description ? 0.5 : 1 }}
-          >
-            {preset.title}
-          </Typography>
-
-          {/* Description */}
-          {preset.description && (
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{
-                fontSize: '0.82rem',
-                mb: 1,
-                lineHeight: 1.4,
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-              }}
-            >
-              {preset.description}
-            </Typography>
-          )}
-
-          {/* Word count */}
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25, fontSize: '0.8rem' }}>
-            {t('presets.containsWords', { count: presetWords.length })}
-          </Typography>
-
-          {/* Word chips preview */}
-          <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+          <Stack gap="xxs">
+            <Heading size="item" as="h4">
+              {preset.title}
+            </Heading>
+            {preset.description && (
+              <Text variant="small" tone="muted" maxLines={2}>
+                {preset.description}
+              </Text>
+            )}
+            <Text variant="caption" tone="muted">
+              {t('presets.containsWords', { count: presetWords.length })}
+            </Text>
+          </Stack>
+          <Stack direction="row" gap="xs" wrap align="center">
             {previewWords.map((item) => (
-              <Chip
-                key={item.word}
-                label={item.word}
-                size="small"
-                variant="outlined"
-                sx={{
-                  height: 22,
-                  fontSize: '0.72rem',
-                  borderColor: 'divider',
-                  backgroundColor: (th) =>
-                    th.palette.mode === 'dark'
-                      ? alpha(th.palette.common.white, 0.04)
-                      : '#F9FAFB',
-                }}
-              />
+              <AppChip key={item.word} variant="word" label={item.word} />
             ))}
             {remainingCount > 0 && (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ alignSelf: 'center', ml: 0.5 }}
-              >
+              <Text variant="caption" tone="muted">
                 {t('presets.moreWords', { count: remainingCount })}
-              </Typography>
+              </Text>
             )}
-          </Box>
-        </Box>
-
-        {/* Footer actions */}
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            pt: 1.5,
-            mt: 1.5,
-            borderTop: '1px solid',
-            borderColor: 'divider',
-            gap: 1,
-            flexWrap: 'wrap',
-          }}
-        >
-          <AppIconButton
-            size="small"
-            tooltip={t('presets.previewWordsBtn')}
-            onClick={() => setPreviewOpen(true)}
-            sx={{ color: 'text.secondary' }}
-          >
-            <VisibilityRoundedIcon sx={{ fontSize: 18 }} />
-          </AppIconButton>
-
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            {adminActions}
-            {addBtn}
-          </Box>
-        </Box>
+          </Stack>
+        </Stack>
+        <CardFooter
+          start={
+            <AppIconButton size="small" tooltip={t('presets.previewWordsBtn')} onClick={() => setPreviewOpen(true)}>
+              <VisibilityRoundedIcon fontSize="small" />
+            </AppIconButton>
+          }
+          end={
+            <>
+              {adminActions}
+              {addBtn}
+            </>
+          }
+        />
       </AppCard>
 
-      {/* Preview dialog */}
       <AppDialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
-        maxWidth="sm"
-        title={
-          <Box>
-            <Typography variant="h6" sx={{ fontWeight: 800 }}>
-              {preset.title}
-            </Typography>
-            {preset.description && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                {preset.description}
-              </Typography>
-            )}
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {t('presets.previewLangInfo', {
-                lang: langCode.toUpperCase(),
-                count: presetWords.length,
-              })}
-            </Typography>
-          </Box>
+        size="sm"
+        title={preset.title}
+        description={
+          <>
+            {preset.description && <>{preset.description}<br /></>}
+            {t('presets.previewLangInfo', { lang: langCode.toUpperCase(), count: presetWords.length })}
+          </>
         }
         dividers
         actions={
@@ -301,47 +168,15 @@ export default function PresetCard({
             <AppButton variant="ghost" onClick={() => setPreviewOpen(false)}>
               {t('presets.closeBtn')}
             </AppButton>
-            {addBtn && (
-              <Box
-                onClick={() => setPreviewOpen(false)}
-                sx={{ display: 'contents' }}
-              >
-                {addBtn}
-              </Box>
-            )}
+            {addBtn}
           </>
         }
       >
-        <List sx={{ py: 0 }}>
+        <Stack gap="xs">
           {presetWords.map((item) => (
-            <Box key={item.word}>
-              <ListItem sx={{ py: 1.25, px: 2 }}>
-                <ListItemText
-                  primary={
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                      {item.word}
-                    </Typography>
-                  }
-                  secondary={
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                      {item.definitions
-                        ?.map((d: PresetDefinitionItem) => {
-                          if (typeof d === 'string') return d;
-                          if (d && typeof d === 'object' && typeof d.text === 'string') {
-                            return d.text;
-                          }
-                          return '';
-                        })
-                        .filter(Boolean)
-                        .join('; ') || t('presets.noDefinitions')}
-                    </Typography>
-                  }
-                />
-              </ListItem>
-              {/* {idx < presetWords.length - 1 && <Divider />} */}
-            </Box>
+            <ListRow key={item.word} title={item.word} subtitle={definitionsOf(item)} />
           ))}
-        </List>
+        </Stack>
       </AppDialog>
     </>
   );

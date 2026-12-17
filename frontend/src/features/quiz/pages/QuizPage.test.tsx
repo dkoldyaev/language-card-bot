@@ -42,7 +42,7 @@ describe('Quiz', () => {
 
     expect(screen.getByText('Quiz is locked')).toBeInTheDocument();
     expect(screen.getByText('Your dictionary is empty')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Go to Dictionary/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Go to Dictionary/i })).toBeInTheDocument();
   });
 
   it('automatically starts quiz and displays loading state when no card is set', () => {

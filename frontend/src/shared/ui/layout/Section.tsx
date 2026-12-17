@@ -1,50 +1,41 @@
-import { Box, type BoxProps, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import type React from 'react';
-import { spacingTokens } from '../tokens/spacing';
+import { Heading } from '../typography/Heading';
+import { Text } from '../typography/Text';
 
-export interface SectionProps extends Omit<BoxProps, 'title'> {
+export interface SectionProps {
   title?: React.ReactNode;
+  /** Small chips after the title, e.g. a count. */
+  badge?: React.ReactNode;
+  description?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
+  'data-testid'?: string;
 }
 
-export const Section: React.FC<SectionProps> = ({
-  title,
-  action,
-  children,
-  sx,
-  ...props
-}) => {
-  return (
-    <Box
-      component="section"
-      sx={{
-        mb: spacingTokens.section_vertical_gap,
-        ...sx,
-      }}
-      {...props}
-    >
-      {(title || action) && (
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: spacingTokens.element_group_gap,
-            mb: spacingTokens.section_header_gap,
-          }}
-        >
-          {typeof title === 'string' ? (
-            <Typography variant="subtitle2" component="h3" sx={{ fontWeight: 800, textTransform: 'uppercase', color: 'text.secondary', letterSpacing: '0.06em' }}>
-              {title}
-            </Typography>
-          ) : (
-            title
+/** A titled part of a page; sections are spaced evenly by the Stack they sit in. */
+export const Section: React.FC<SectionProps> = ({ title, badge, description, action, children, ...props }) => (
+  <Box component="section" {...props}>
+    {(title || action) && (
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {title && (
+              <Heading size="section" as="h2">
+                {title}
+              </Heading>
+            )}
+            {badge}
+          </Box>
+          {description && (
+            <Text variant="small" tone="muted">
+              {description}
+            </Text>
           )}
-          {action}
         </Box>
-      )}
-      {children}
-    </Box>
-  );
-};
+        {action}
+      </Box>
+    )}
+    {children}
+  </Box>
+);

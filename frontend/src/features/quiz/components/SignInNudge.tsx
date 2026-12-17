@@ -1,7 +1,6 @@
-import { Alert, Box, Button } from '@mui/material';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { radiusTokens, spacingTokens } from '../../../shared/ui/tokens';
+import { AppButton, Notice } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
 
 /**
@@ -20,18 +19,17 @@ export default function SignInNudge() {
   if (!isAnonymous || dismissed || successes === 0) return null;
 
   return (
-    <Alert
-      severity="info"
+    <Notice
+      tone="info"
       data-testid="sign-in-nudge"
       onClose={dismiss}
-      sx={{ mb: spacingTokens.element_group_gap * 2, borderRadius: `${radiusTokens.sm}px` }}
+      actions={
+        <AppButton to={`/${locale}/login`} size="small" variant="outline">
+          {t('addWords.signIn')}
+        </AppButton>
+      }
     >
       {t('quiz.signInNudge')}
-      <Box component="span" sx={{ display: 'block', mt: 1 }}>
-        <Button component={RouterLink} to={`/${locale}/login`} size="small" variant="outlined" color="inherit">
-          {t('addWords.signIn')}
-        </Button>
-      </Box>
-    </Alert>
+    </Notice>
   );
 }

@@ -63,13 +63,13 @@ test.describe('Dictionary', () => {
     await expect(reloaded).toContainText('1. Edited definition for apple');
     await expect(reloaded).toContainText('Translation: Manually edited translation');
 
-    page.once('dialog', (dialog) => dialog.accept());
     await reloaded.getByRole('button', { name: 'Delete definition' }).last().click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(reloaded).not.toContainText('[Mock] Definition 2 for apple in en');
     await expect(reloaded).toContainText('1 definition(s)');
 
-    page.once('dialog', (dialog) => dialog.accept());
     await reloaded.getByRole('button', { name: 'Delete apple', exact: true }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(wordCard(page, 'apple')).toHaveCount(0);
     await expect(page.getByText('Your dictionary is empty.')).toBeVisible();
   });
@@ -102,8 +102,8 @@ test.describe('Dictionary', () => {
     await expect(wordCard(page, 'banana')).toBeVisible();
     await expect(deleteButton).toBeVisible();
 
-    page.once('dialog', (dialog) => dialog.accept());
     await deleteButton.click();
+    await page.getByTestId('confirm-dialog-confirm').click();
 
     await expect(wordCard(page, 'apple')).toHaveCount(0);
     await expect(wordCard(page, 'apricot')).toHaveCount(0);
@@ -115,12 +115,13 @@ test.describe('Dictionary', () => {
     const heading = page.getByRole('heading', { level: 1 });
 
     await page.getByTestId('edit-dictionary-title-btn').click();
-    await expect(heading).toHaveAttribute('contenteditable', 'true');
-    await heading.fill('Renamed Deck');
-    await heading.press('Enter');
+    const field = page.getByTestId('dictionary-title-input');
+    await expect(field).toHaveValue('Vocabulary Deck');
+    await field.fill('Renamed Deck');
+    await field.press('Enter');
 
     await expect(heading).toHaveText('Renamed Deck');
-    await expect(heading).not.toHaveAttribute('contenteditable', 'true');
+    await expect(field).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed Deck');
   });
@@ -172,8 +173,8 @@ test.describe('Dictionary', () => {
     await openDictionary(page, 'Vocabulary Deck');
     await createSecondDictionary(page, 'Spanish deck');
 
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Spanish deck"' }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete dictionary "Spanish deck"' })).toHaveCount(0);
@@ -186,8 +187,8 @@ test.describe('Dictionary', () => {
     await page.getByTestId('dictionary-page-switcher').locator('[data-testid^="dict-tab-"]').filter({ hasText: 'Vocabulary Deck' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Vocabulary Deck' })).toBeVisible();
 
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Spanish deck' })).toBeVisible();
 
     await page.goto('/en');
@@ -200,8 +201,8 @@ test.describe('Dictionary', () => {
   test('deleting the last dictionary leaves the learner with a fresh one', async ({ page }) => {
     await enableFeature(page, 'multiple-dictionaries');
     await openDictionary(page, 'Vocabulary Deck');
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete dictionary "Vocabulary Deck"' }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
 
     // Back to the start: the dashboard, with a fresh dictionary ready for the first words.
     await expect(page).toHaveURL('/en');

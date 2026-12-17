@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { I18nProvider } from '../shared/i18n/I18nContext'
 import { trackEvent } from '../shared/lib/analytics'
+import { AppThemeProvider } from '../shared/ui'
 import App from './App.tsx'
-import AppThemeProvider from './AppThemeProvider.tsx'
 
 window.addEventListener('error', (event) => {
   trackEvent('Error', { message: event.message, source: 'window' });

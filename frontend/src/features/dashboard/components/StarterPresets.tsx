@@ -1,4 +1,4 @@
-import { Alert, Box } from '@mui/material';
+import { Grid, Notice, Stack } from '../../../shared/ui';
 import type { DictionaryItem } from '../../../store/useStore';
 import PresetCard from '../../presets/components/PresetCard';
 import { useApplyPreset } from '../../presets/hooks/useApplyPreset';
@@ -17,13 +17,13 @@ export default function StarterPresets({
   const { apply, applyingId, error, setError } = useApplyPreset(dictionary, onApplied);
 
   return (
-    <Box data-testid="starter-presets">
+    <Stack gap="md" data-testid="starter-presets">
       {error && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+        <Notice tone="error" onClose={() => setError(null)}>
           {error}
-        </Alert>
+        </Notice>
       )}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: presets.length > 1 ? 'repeat(2, 1fr)' : '1fr' }, gap: 2 }}>
+      <Grid columns={{ xs: 1, md: presets.length > 1 ? 2 : 1 }}>
         {presets.map((preset) => (
           <PresetCard
             key={preset.id}
@@ -34,7 +34,7 @@ export default function StarterPresets({
             hideMeta
           />
         ))}
-      </Box>
-    </Box>
+      </Grid>
+    </Stack>
   );
 }

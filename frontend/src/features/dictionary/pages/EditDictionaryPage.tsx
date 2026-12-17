@@ -1,12 +1,10 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { Box, Typography } from '@mui/material';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { AppIconButton, PageContainer, spacingTokens } from '../../../shared/ui';
+import { AppButton, PageContainer, PageHeader } from '../../../shared/ui';
 
 export default function EditDictionaryPage() {
-  const { locale, dictId } = useParams<{ locale: string, dictId: string }>();
-  const navigate = useNavigate();
+  const { locale, dictId } = useParams<{ locale: string; dictId: string }>();
   const { t } = useTranslation();
 
   if (!dictId) {
@@ -15,16 +13,10 @@ export default function EditDictionaryPage() {
 
   return (
     <PageContainer size="default">
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: spacingTokens.section_header_gap }}>
-        <AppIconButton onClick={() => navigate(`/${locale}/dictionary/${dictId}`)} sx={{ mr: 2 }}>
-          <ArrowBackIcon />
-        </AppIconButton>
-        <Typography variant="h1">{t('dictionary.editSettingsTitle')}</Typography>
-      </Box>
-      <Typography variant="body1">
-        {t('dictionary.editSettingsDesc', { id: dictId })}
-      </Typography>
-      {/* Settings form will go here */}
+      <AppButton variant="link" startIcon={<ArrowBackIcon />} to={`/${locale}/dictionary/${dictId}`}>
+        {t('nav.dictionary')}
+      </AppButton>
+      <PageHeader title={t('dictionary.editSettingsTitle')} subtitle={t('dictionary.editSettingsDesc', { id: dictId })} />
     </PageContainer>
   );
 }

@@ -97,7 +97,7 @@ describe('shared/ui component library', () => {
     render(
       <StatCard
         icon={<span>🔥</span>}
-        iconBg="rgba(255,0,0,0.1)"
+        tone="streak"
         title="Current Streak"
         value="5 Days"
         subtitle="Keep going"
@@ -123,6 +123,8 @@ describe('shared/ui component library', () => {
         open={true}
         title="Delete Item"
         message="Are you sure you want to delete?"
+        confirmLabel="Confirm"
+        cancelLabel="Cancel"
         onConfirm={onConfirm}
         onCancel={onCancel}
       />

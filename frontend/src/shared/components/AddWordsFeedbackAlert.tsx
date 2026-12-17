@@ -1,8 +1,7 @@
-import { Alert, Button } from '@mui/material';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import type { AddWordsFeedback } from '../hooks/useAddWords';
 import { useTranslation } from '../i18n/I18nContext';
-import { radiusTokens, spacingTokens } from '../ui/tokens';
+import { AppButton, Notice } from '../ui';
 
 interface AddWordsFeedbackAlertProps {
   feedback: AddWordsFeedback | null;
@@ -16,20 +15,19 @@ export default function AddWordsFeedbackAlert({ feedback, onClose }: AddWordsFee
   if (!feedback) return null;
 
   return (
-    <Alert
-      severity={feedback.severity}
+    <Notice
+      tone={feedback.severity}
       data-testid="add-words-feedback"
       onClose={onClose}
-      action={
+      sideAction={
         feedback.suggestSignIn ? (
-          <Button component={RouterLink} to={`/${routeLocale ?? locale}/login`} color="inherit" size="small">
+          <AppButton variant="link" size="small" component={RouterLink} to={`/${routeLocale ?? locale}/login`}>
             {t('addWords.signIn')}
-          </Button>
+          </AppButton>
         ) : undefined
       }
-      sx={{ mb: spacingTokens.element_group_gap * 1.5, borderRadius: `${radiusTokens.sm}px` }}
     >
       {feedback.message}
-    </Alert>
+    </Notice>
   );
 }

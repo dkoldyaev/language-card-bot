@@ -1,11 +1,8 @@
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-import {
-  Alert, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
-} from '@mui/material';
 import { type CredentialResponse, GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState } from 'react';
-import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import apiClient from '../../../shared/api/client';
 import LocaleSwitcher from '../../../shared/components/LocaleSwitcher';
 import ThemeSwitcher from '../../../shared/components/ThemeSwitcher';
@@ -14,7 +11,21 @@ import { getInitialBaseLanguage, saveBaseLanguage } from '../../../shared/i18n/h
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import { trackEvent } from '../../../shared/lib/analytics';
 import { hasLegacyLocalData } from '../../../shared/lib/storage';
-import { AppButton, AppTextField, radiusTokens, spacingTokens } from '../../../shared/ui';
+import {
+  AppButton,
+  AppCard,
+  AppDialog,
+  AppTextField,
+  BrandMark,
+  CenteredScreen,
+  Divider,
+  Form,
+  Heading,
+  InlineSpinner,
+  Notice,
+  Stack,
+  Text,
+} from '../../../shared/ui';
 import useStore, { type UserProfile } from '../../../store/useStore';
 import ActiveDictionaryLanguagesForm from '../../dictionary/components/ActiveDictionaryLanguagesForm';
 import { migrateLegacyData } from '../api/migrateLegacyData';
@@ -180,8 +191,7 @@ function AuthContent() {
   // ==========================================
   // TEST USERNAME AUTH HANDLERS
   // ==========================================
-  const handleTestAuthSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleTestAuthSubmit = async () => {
     if (!username.trim()) {
       setError(t('auth.enterUsername'));
       return;
@@ -212,211 +222,138 @@ function AuthContent() {
     }
   };
 
+  const heading = (eyebrow: string, title: string, description: string) => (
+    <Stack gap="xs">
+      <Text variant="eyebrow" tone="secondary">
+        {eyebrow}
+      </Text>
+      <Heading size="hero" as="h1">
+        {title}
+      </Heading>
+      <Text tone="muted">{description}</Text>
+    </Stack>
+  );
+
   return (
-    <Box
-      sx={{
-        minHeight: '100dvh',
-        display: 'grid',
-        placeItems: 'center',
-        p: { xs: 2, sm: 4 },
-      }}
-    >
-      <Box className="animate-scale-in" sx={{ width: '100%', maxWidth: 960 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-            <Box component="img" src="/favicon.svg" alt="" sx={{ width: 42, height: 42 }} />
-            <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.04em', lineHeight: 1.1 }}>
-                CardBot
-              </Typography>
-              <Typography variant="caption" color="text.secondary">{t('auth.brandSubtitle')}</Typography>
-            </Box>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+    <CenteredScreen>
+      <Stack gap="lg" fullWidth>
+        <Stack direction="row" align="center" justify="between" gap="sm">
+          <BrandMark name="CardBot" subtitle={t('auth.brandSubtitle')} logoSrc="/favicon.svg" />
+          <Stack direction="row" align="center" gap="xs">
             <ThemeSwitcher />
             <LocaleSwitcher />
-          </Box>
-        </Box>
+          </Stack>
+        </Stack>
 
-        <Card sx={{ overflow: 'hidden', maxWidth: 480, mx: 'auto' }}>
-          <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+        <AppCard maxWidth="form" padding="spacious">
+          <Stack gap="lg">
+            {isTestAuth ? (
+              <>
+                {heading(
+                  isRegisterRoute ? t('auth.createAccountOverline') : t('auth.welcomeBackOverline'),
+                  isRegisterRoute ? t('auth.createAccountTitle') : t('auth.loginTitle'),
+                  isRegisterRoute ? t('auth.createAccountDesc') : t('auth.loginDesc'),
+                )}
+                {error && <Notice tone="error">{error}</Notice>}
+                {registrationSuccess ? (
+                  <Stack gap="md" align="center">
+                    <Notice tone="success">{t('auth.registrationSuccess')}</Notice>
+                    <AppButton to={`/${locale}/login`} variant="secondary">
+                      {t('auth.backToLogin')}
+                    </AppButton>
+                  </Stack>
+                ) : (
+                  <Form onSubmit={handleTestAuthSubmit}>
+                    <AppTextField
+                      label={t('auth.usernameLabel')}
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      disabled={loading}
+                      autoComplete="username"
+                      autoFocus
+                    />
+                    <AppButton type="submit" variant="secondary" size="large" disabled={loading} loading={loading} endIcon={<ArrowForwardRoundedIcon />}>
+                      {isRegisterRoute ? t('auth.submitRegister') : t('auth.submitLogin')}
+                    </AppButton>
+                    <AppButton variant="ghost" to={isRegisterRoute ? `/${locale}/login` : `/${locale}/register`}>
+                      {isRegisterRoute ? t('auth.loginInstead') : t('auth.signUp')}
+                    </AppButton>
+                  </Form>
+                )}
+              </>
+            ) : (
+              <>
+                {heading(
+                  needsProfileCompletion ? t('auth.step2Overline') : t('auth.welcomeOverline'),
+                  needsProfileCompletion ? t('auth.googleStep2Title') : t('auth.googleWelcomeTitle'),
+                  needsProfileCompletion ? t('auth.googleStep2Desc') : t('auth.googleWelcomeDesc'),
+                )}
+                {error && <Notice tone="error">{error}</Notice>}
+                {needsProfileCompletion ? (
+                  <Stack gap="md">
+                    <ActiveDictionaryLanguagesForm
+                      targetLanguage={targetLanguage}
+                      baseLanguage={baseLanguage}
+                      onTargetLanguageChange={setTargetLanguage}
+                      onBaseLanguageChange={handleChangeBaseLanguage}
+                      disabled={loading}
+                    />
+                    <AppButton
+                      variant="secondary"
+                      size="large"
+                      onClick={handleProfileCompletion}
+                      disabled={loading}
+                      loading={loading}
+                      endIcon={<ArrowForwardRoundedIcon />}
+                    >
+                      {t('auth.continue')}
+                    </AppButton>
+                  </Stack>
+                ) : loading ? (
+                  <Stack align="center">
+                    <InlineSpinner />
+                  </Stack>
+                ) : (
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={handleGoogleError}
+                    theme="outline"
+                    size="large"
+                    shape="rectangular"
+                    text="continue_with"
+                    width="100%"
+                  />
+                )}
+              </>
+            )}
 
-            <CardContent sx={{ p: { xs: 3, sm: 5 }, display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: { xs: 420, md: 520 } }}>
-              {isTestAuth ? (
-                // ==========================================
-                // TEST USERNAME FORM
-                // ==========================================
-                <Box>
-                  <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>
-                    {isRegisterRoute ? t('auth.createAccountOverline') : t('auth.welcomeBackOverline')}
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontSize: { xs: '1.75rem', sm: '2.1rem' }, mt: 0.45, mb: 1, fontWeight: 800 }}>
-                    {isRegisterRoute ? t('auth.createAccountTitle') : t('auth.loginTitle')}
-                  </Typography>
-                  <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                    {isRegisterRoute
-                      ? t('auth.createAccountDesc')
-                      : t('auth.loginDesc')}
-                  </Typography>
+            <Stack gap="none" align="center">
+              <Divider spacing="none" />
+              <AppButton variant="ghost" size="small" to={`/${locale}`} data-testid="continue-as-guest-btn">
+                {t('guest.continueWithoutAuth')}
+              </AppButton>
+            </Stack>
+          </Stack>
+        </AppCard>
+      </Stack>
 
-                  {error && <Alert severity="error" sx={{ mb: 2.5, borderRadius: `${radiusTokens.sm}px` }}>{error}</Alert>}
-
-                  {registrationSuccess ? (
-                    <Box sx={{ textAlign: 'center', py: 2 }}>
-                      <Alert severity="success" sx={{ mb: 2, borderRadius: `${radiusTokens.sm}px` }}>
-                        {t('auth.registrationSuccess')}
-                      </Alert>
-                      <AppButton
-                        component={RouterLink}
-                        to={`/${locale}/login`}
-                        variant="secondary"
-                        sx={{ mt: 1 }}
-                      >
-                        {t('auth.backToLogin')}
-                      </AppButton>
-                    </Box>
-                  ) : (
-                    <Box component="form" onSubmit={handleTestAuthSubmit} sx={{ display: 'grid', gap: spacingTokens.form_field_gap }}>
-                      <AppTextField
-                        fullWidth
-                        label={t('auth.usernameLabel')}
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        disabled={loading}
-                        autoComplete="username"
-                        autoFocus
-                      />
-
-                      <AppButton
-                        type="submit"
-                        variant="secondary"
-                        size="large"
-                        disabled={loading}
-                        loading={loading}
-                        endIcon={<ArrowForwardRoundedIcon />}
-                        sx={{ mt: 1 }}
-                      >
-                        {isRegisterRoute ? t('auth.submitRegister') : t('auth.submitLogin')}
-                      </AppButton>
-
-                      <Box sx={{ textAlign: 'center', mt: 1 }}>
-                        {isRegisterRoute ? (
-                          <Button
-                            component={RouterLink}
-                            to={`/${locale}/login`}
-                            variant="text"
-                            sx={{ color: 'text.secondary', textTransform: 'none', fontWeight: 600 }}
-                          >
-                            {t('auth.loginInstead')}
-                          </Button>
-                        ) : (
-                          <Button
-                            component={RouterLink}
-                            to={`/${locale}/register`}
-                            variant="text"
-                            sx={{ color: 'text.secondary', textTransform: 'none', fontWeight: 600 }}
-                          >
-                            {t('auth.signUp')}
-                          </Button>
-                        )}
-                      </Box>
-                    </Box>
-                  )}
-                </Box>
-              ) : (
-                // ==========================================
-                // GOOGLE OAUTH FLOW
-                // ==========================================
-                <Box>
-                  <Typography variant="overline" color="secondary.main">
-                    {needsProfileCompletion ? t('auth.step2Overline') : t('auth.welcomeOverline')}
-                  </Typography>
-                  <Typography variant="h2" sx={{ fontSize: { xs: '2rem', sm: '2.45rem' }, mt: 0.45, mb: 1 }}>
-                    {needsProfileCompletion ? t('auth.googleStep2Title') : t('auth.googleWelcomeTitle')}
-                  </Typography>
-                  <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                    {needsProfileCompletion
-                      ? t('auth.googleStep2Desc')
-                      : t('auth.googleWelcomeDesc')}
-                  </Typography>
-
-                  {error && <Alert severity="error" sx={{ mb: 2.5 }}>{error}</Alert>}
-
-                  {needsProfileCompletion ? (
-                    <Box sx={{ display: 'grid', gap: 2 }}>
-                      <ActiveDictionaryLanguagesForm
-                        targetLanguage={targetLanguage}
-                        baseLanguage={baseLanguage}
-                        onTargetLanguageChange={setTargetLanguage}
-                        onBaseLanguageChange={handleChangeBaseLanguage}
-                        disabled={loading}
-                      />
-
-                      <AppButton
-                        variant="secondary"
-                        size="large"
-                        onClick={handleProfileCompletion}
-                        disabled={loading}
-                        loading={loading}
-                        endIcon={<ArrowForwardRoundedIcon />}
-                        sx={{ mt: 1 }}
-                      >
-                        {t('auth.continue')}
-                      </AppButton>
-                    </Box>
-                  ) : (
-                    <Box sx={{ width: '100%', minHeight: 44, display: 'flex', alignItems: 'center' }}>
-                      {loading ? (
-                        <CircularProgress size={24} />
-                      ) : (
-                        <GoogleLogin
-                          onSuccess={handleGoogleSuccess}
-                          onError={handleGoogleError}
-                          theme="outline"
-                          size="large"
-                          shape="rectangular"
-                          text="continue_with"
-                          width="100%"
-                        />
-                      )}
-                    </Box>
-                  )}
-                </Box>
-              )}
-
-              <Box sx={{ textAlign: 'center', mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-                <Button
-                  component={RouterLink}
-                  to={`/${locale}`}
-                  variant="text"
-                  size="small"
-                  data-testid="continue-as-guest-btn"
-                  sx={{ color: 'text.secondary', textTransform: 'none', fontWeight: 600 }}
-                >
-                  {t('guest.continueWithoutAuth')}
-                </Button>
-              </Box>
-            </CardContent>
-          </Box>
-        </Card>
-      </Box>
-
-      <Dialog open={showLegacyImport} maxWidth="xs" fullWidth>
-        <DialogTitle>{t('auth.recoveryTitle')}</DialogTitle>
-        <DialogContent>
-          <Typography color="text.secondary">{t('auth.recoveryDescription')}</Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Button fullWidth variant="contained" onClick={importLegacyData} disabled={loading}>
-            {t('guest.mergeConfirm')}
-          </Button>
-          <Button fullWidth onClick={discardLegacyData} disabled={loading}>
-            {t('guest.mergeDiscard')}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-    </Box>
+      <AppDialog
+        open={showLegacyImport}
+        size="xs"
+        title={t('auth.recoveryTitle')}
+        description={t('auth.recoveryDescription')}
+        actions={
+          <Stack gap="xs" fullWidth>
+            <AppButton onClick={importLegacyData} disabled={loading}>
+              {t('guest.mergeConfirm')}
+            </AppButton>
+            <AppButton variant="ghost" onClick={discardLegacyData} disabled={loading}>
+              {t('guest.mergeDiscard')}
+            </AppButton>
+          </Stack>
+        }
+      />
+    </CenteredScreen>
   );
 }
 

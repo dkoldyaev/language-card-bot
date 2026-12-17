@@ -1,5 +1,4 @@
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
-import { Alert, Box, MenuItem, TextField, Typography } from '@mui/material';
 import { useMemo, useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import AddWordsFeedbackAlert from '../../../shared/components/AddWordsFeedbackAlert';
@@ -8,7 +7,7 @@ import { parseWordLines, useAddWords } from '../../../shared/hooks/useAddWords';
 import { saveBaseLanguage } from '../../../shared/i18n/helpers';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../../shared/i18n/types';
-import { AppButton, AppCard, AppTextField, spacingTokens } from '../../../shared/ui';
+import { AppButton, AppCard, AppSelect, AppTextField, Heading, Notice, Stack, Text } from '../../../shared/ui';
 import useStore, { type DictionaryItem } from '../../../store/useStore';
 import StarterPresets from './StarterPresets';
 
@@ -77,91 +76,85 @@ export default function FirstWordsCard({ dictionary, onWordsAdded }: FirstWordsC
   };
 
   const languageSelect = (field: LanguageField, label: string) => (
-    <TextField
-      select
-      size="small"
+    <AppSelect
       label={label}
       value={dictionary[field]}
       disabled={savingLanguage || submitting}
-      onChange={(event) => changeLanguage(field, event.target.value as LanguageCode)}
-      slotProps={{ htmlInput: { 'data-testid': `first-words-${field}` } }}
-      sx={{ minWidth: 160 }}
-    >
-      {SUPPORTED_LANGUAGES.map((code) => (
-        <MenuItem key={code} value={code}>
-          {t(`languages.${code}`)}
-        </MenuItem>
-      ))}
-    </TextField>
+      onChange={(language) => changeLanguage(field, language)}
+      inputTestId={`first-words-${field}`}
+      options={SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: t(`languages.${code}`) }))}
+    />
   );
 
   return (
     <AppCard variant="hero" padding="spacious" data-testid="first-words-card">
-      <Typography variant="overline" sx={{ color: 'primary.main', fontWeight: 800 }}>
-        {t('firstWords.overline')}
-      </Typography>
-      <Typography variant="h4" component="h2" sx={{ color: 'text.primary', mt: 0.5, mb: spacingTokens.section_header_gap, fontWeight: 800 }}>
-        {t('firstWords.languageQuestion')}
-      </Typography>
+      <Stack gap="lg">
+        <Stack gap="md">
+          <Stack gap="xxs">
+            <Text variant="eyebrow">{t('firstWords.overline')}</Text>
+            <Heading size="hero" as="h2">
+              {t('firstWords.languageQuestion')}
+            </Heading>
+          </Stack>
+          <Stack direction={{ xs: 'column', sm: 'row' }} gap="sm">
+            {languageSelect('targetLanguage', t('firstWords.learningLabel'))}
+            {languageSelect('baseLanguage', t('firstWords.nativeLabel'))}
+          </Stack>
+          {languageError && (
+            <Notice tone="error" onClose={() => setLanguageError(false)}>
+              {t('firstWords.languageError')}
+            </Notice>
+          )}
+        </Stack>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: spacingTokens.element_group_gap * 1.5, mb: 3 }}>
-        {languageSelect('targetLanguage', t('firstWords.learningLabel'))}
-        {languageSelect('baseLanguage', t('firstWords.nativeLabel'))}
-      </Box>
+        {starterPresets.length > 0 && (
+          <Stack gap="sm">
+            <Stack gap="xxs">
+              <Heading size="card" as="h3">
+                {t('firstWords.presetsTitle')}
+              </Heading>
+              <Text variant="small" tone="muted">
+                {t('firstWords.presetsDesc')}
+              </Text>
+            </Stack>
+            <StarterPresets dictionary={dictionary} presets={starterPresets} onApplied={() => onWordsAdded?.()} />
+          </Stack>
+        )}
 
-      {languageError && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setLanguageError(false)}>
-          {t('firstWords.languageError')}
-        </Alert>
-      )}
-
-      {starterPresets.length > 0 && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h6" component="h3" sx={{ fontWeight: 800, mb: 0.5 }}>
-            {t('firstWords.presetsTitle')}
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
-            {t('firstWords.presetsDesc')}
-          </Typography>
-          <StarterPresets dictionary={dictionary} presets={starterPresets} onApplied={() => onWordsAdded?.()} />
-        </Box>
-      )}
-
-      <Typography variant="h6" component="h3" sx={{ fontWeight: 800, mb: 0.5 }}>
-        {starterPresets.length > 0 ? t('firstWords.ownWordsTitleAlternative') : t('firstWords.ownWordsTitle')}
-      </Typography>
-      <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: 480, mb: 1.5 }}>
-        {t('firstWords.desc')}
-      </Typography>
-
-      <AddWordsFeedbackAlert feedback={feedback} onClose={clearFeedback} />
-
-      <AppTextField
-        label={t('dictionary.wordsToAddLabel')}
-        multiline
-        minRows={3}
-        fullWidth
-        value={wordsText}
-        onChange={(e) => setWordsText(e.target.value)}
-        placeholder={t('dictionary.placeholderWords')}
-        disabled={submitting}
-        helperText={t('dictionary.helperText')}
-        slotProps={{ htmlInput: { 'data-testid': 'first-words-input' } }}
-        sx={{ mb: 1.5 }}
-      />
-
-      <WordQuotaHint quota={quota} />
-
-      <AppButton
-        variant="primary"
-        disabled={!wordsText.trim() || submitting || savingLanguage}
-        loading={submitting}
-        onClick={submit}
-        endIcon={<SendRoundedIcon />}
-        data-testid="first-words-submit"
-      >
-        {t('firstWords.submit')}
-      </AppButton>
+        <Stack gap="sm" align="start">
+          <Stack gap="xxs">
+            <Heading size="card" as="h3">
+              {starterPresets.length > 0 ? t('firstWords.ownWordsTitleAlternative') : t('firstWords.ownWordsTitle')}
+            </Heading>
+            <Text variant="small" tone="muted" measure>
+              {t('firstWords.desc')}
+            </Text>
+          </Stack>
+          <AddWordsFeedbackAlert feedback={feedback} onClose={clearFeedback} />
+          <AppTextField
+            label={t('dictionary.wordsToAddLabel')}
+            multiline
+            minRows={3}
+            value={wordsText}
+            onChange={(e) => setWordsText(e.target.value)}
+            placeholder={t('dictionary.placeholderWords')}
+            disabled={submitting}
+            helperText={t('dictionary.helperText')}
+            slotProps={{ htmlInput: { 'data-testid': 'first-words-input' } }}
+          />
+          <WordQuotaHint quota={quota} />
+          <AppButton
+            disabled={!wordsText.trim() || submitting || savingLanguage}
+            loading={submitting}
+            onClick={submit}
+            endIcon={<SendRoundedIcon />}
+            fullWidthOnMobile
+            data-testid="first-words-submit"
+          >
+            {t('firstWords.submit')}
+          </AppButton>
+        </Stack>
+      </Stack>
     </AppCard>
   );
 }

@@ -1,5 +1,5 @@
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
-import { colorTokens, radiusTokens } from '../shared/ui/tokens';
+import { colorTokens, radiusTokens } from '../tokens';
 
 const ink = colorTokens.brand.ink;
 const blue = colorTokens.brand.blue;

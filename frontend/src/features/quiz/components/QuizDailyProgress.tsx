@@ -1,9 +1,8 @@
 import LocalFireDepartmentRoundedIcon from '@mui/icons-material/LocalFireDepartmentRounded';
-import { Box, LinearProgress, Typography } from '@mui/material';
 import { useEffect } from 'react';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { spacingTokens } from '../../../shared/ui/tokens';
+import { ProgressBar, Stack, Text } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
 import { fetchDashboardStats } from '../../dashboard/api/dashboard.api';
 import { DAILY_CARDS_TARGET } from '../../dashboard/dailyGoal';
@@ -36,26 +35,23 @@ export default function QuizDailyProgress() {
   const done = stats.todayCount >= DAILY_CARDS_TARGET;
 
   return (
-    <Box data-testid="quiz-daily-progress" sx={{ mb: spacingTokens.element_group_gap * 2 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.75, flexWrap: 'wrap' }}>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          {done
-            ? t('quiz.dailyGoalDone')
-            : t('quiz.dailyProgress', { count: stats.todayCount, target: DAILY_CARDS_TARGET })}
-        </Typography>
+    <Stack gap="xs" data-testid="quiz-daily-progress">
+      <Stack direction="row" gap="xs" align="center" justify="between" wrap>
+        <Text variant="small" weight="bold">
+          {done ? t('quiz.dailyGoalDone') : t('quiz.dailyProgress', { count: stats.todayCount, target: DAILY_CARDS_TARGET })}
+        </Text>
         {stats.streak > 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-            <LocalFireDepartmentRoundedIcon fontSize="small" color="warning" />
-            {t('dashboard.streakDays', { count: stats.streak })}
-          </Typography>
+          <Stack direction="row" gap="xxs" align="center">
+            <Text variant="small" tone="warning" as="span">
+              <LocalFireDepartmentRoundedIcon fontSize="inherit" />
+            </Text>
+            <Text variant="small" tone="muted" as="span">
+              {t('dashboard.streakDays', { count: stats.streak })}
+            </Text>
+          </Stack>
         )}
-      </Box>
-      <LinearProgress
-        variant="determinate"
-        color={done ? 'success' : 'primary'}
-        value={Math.min(100, (stats.todayCount / DAILY_CARDS_TARGET) * 100)}
-        sx={{ height: 6, borderRadius: 3 }}
-      />
-    </Box>
+      </Stack>
+      <ProgressBar value={Math.min(100, (stats.todayCount / DAILY_CARDS_TARGET) * 100)} tone={done ? 'success' : 'primary'} />
+    </Stack>
   );
 }

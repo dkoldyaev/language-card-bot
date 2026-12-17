@@ -1,79 +1,56 @@
-import { Box, type BoxProps, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import type React from 'react';
-import { spacingTokens } from '../tokens/spacing';
+import { Heading } from '../typography/Heading';
+import { Text } from '../typography/Text';
 
-export interface PageHeaderProps extends Omit<BoxProps, 'title'> {
+export interface PageHeaderProps {
   overline?: React.ReactNode;
   title: React.ReactNode;
+  /** Something next to the title, e.g. an edit button. */
+  titleAddon?: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Buttons on the right; under the title on a phone. */
   action?: React.ReactNode;
+  /** Chips next to the overline. */
   badge?: React.ReactNode;
 }
 
-export const PageHeader: React.FC<PageHeaderProps> = ({
-  overline,
-  title,
-  subtitle,
-  action,
-  badge,
-  sx,
-  ...props
-}) => {
-  return (
-    <Box
-      sx={{
-        mb: spacingTokens.section_header_gap * 1.5, // 24px default gap below page header
-        display: 'flex',
-        flexDirection: { xs: 'column', sm: action ? 'row' : 'column' },
-        justifyContent: 'space-between',
-        alignItems: { xs: 'flex-start', sm: action ? 'flex-end' : 'flex-start' },
-        gap: spacingTokens.element_group_gap,
-        ...sx,
-      }}
-      {...props}
-    >
-      <Box sx={{ minWidth: 0, flex: 1 }}>
-        {overline && (
-          <Box sx={{ mb: spacingTokens.header_overline_title_gap, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>
-              {overline}
-            </Typography>
-            {badge}
-          </Box>
-        )}
-
-        <Typography
-          variant="h1"
-          sx={{
-            fontSize: { xs: '2.1rem', sm: '2.75rem' },
-            fontWeight: 800,
-            lineHeight: 1.15,
-            wordBreak: 'break-word',
-          }}
-        >
+/** The title block at the top of every page. */
+export const PageHeader: React.FC<PageHeaderProps> = ({ overline, title, titleAddon, subtitle, action, badge }) => (
+  <Box
+    component="header"
+    sx={{
+      mb: { xs: 0.5, md: 1 },
+      display: 'flex',
+      flexDirection: { xs: 'column', sm: action ? 'row' : 'column' },
+      justifyContent: 'space-between',
+      alignItems: { xs: 'stretch', sm: action ? 'flex-end' : 'flex-start' },
+      gap: 2,
+    }}
+  >
+    <Box sx={{ minWidth: 0, flex: 1 }}>
+      {overline && (
+        <Box sx={{ mb: 0.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Text variant="eyebrow" tone="inherit">
+            {overline}
+          </Text>
+          {badge}
+        </Box>
+      )}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Heading size="page" as="h1">
           {title}
-        </Typography>
-
-        {subtitle && (
-          <Typography
-            variant="body1"
-            color="text.secondary"
-            sx={{
-              mt: spacingTokens.header_title_subtitle_gap,
-              maxWidth: 640,
-              lineHeight: 1.6,
-            }}
-          >
-            {subtitle}
-          </Typography>
-        )}
+        </Heading>
+        {titleAddon}
       </Box>
-
-      {action && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: spacingTokens.element_group_gap, flexShrink: 0 }}>
-          {action}
+      {subtitle && (
+        <Box sx={{ mt: 1 }}>
+          <Text tone="muted" measure>
+            {subtitle}
+          </Text>
         </Box>
       )}
     </Box>
-  );
-};
+    {action && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>{action}</Box>}
+  </Box>
+);

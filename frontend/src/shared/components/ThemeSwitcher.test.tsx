@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import AppThemeProvider from '../../app/AppThemeProvider';
 import useStore from '../../store/useStore';
 import { I18nProvider } from '../i18n';
+import { AppThemeProvider } from '../ui';
 import ThemeSwitcher from './ThemeSwitcher';
 
 describe('ThemeSwitcher', () => {

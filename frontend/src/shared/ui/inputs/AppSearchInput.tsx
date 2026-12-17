@@ -1,57 +1,38 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
-import { IconButton, InputAdornment, TextField, type TextFieldProps } from '@mui/material';
+import { IconButton, InputAdornment } from '@mui/material';
 import type React from 'react';
-import { radiusTokens } from '../tokens/radii';
+import { AppTextField, type AppTextFieldProps } from './AppTextField';
 
-export interface AppSearchInputProps extends Omit<TextFieldProps, 'variant'> {
+export interface AppSearchInputProps extends Omit<AppTextFieldProps, 'value' | 'onChange'> {
+  value: string;
+  onChange: (value: string) => void;
   onClear?: () => void;
+  clearLabel?: string;
 }
 
-export const AppSearchInput: React.FC<AppSearchInputProps> = ({
-  value,
-  onChange,
-  onClear,
-  placeholder = 'Search...',
-  size = 'small',
-  sx,
-  ...props
-}) => {
-  return (
-    <TextField
-      size={size}
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      slotProps={{
-        input: {
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchRoundedIcon sx={{ color: 'text.secondary', fontSize: 20 }} />
-            </InputAdornment>
-          ),
-          endAdornment: value && onClear ? (
+/** A search field with a magnifier and a clear button. */
+export const AppSearchInput: React.FC<AppSearchInputProps> = ({ value, onChange, onClear, clearLabel = 'Clear search', ...props }) => (
+  <AppTextField
+    value={value}
+    onChange={(event) => onChange(event.target.value)}
+    slotProps={{
+      input: {
+        startAdornment: (
+          <InputAdornment position="start">
+            <SearchRoundedIcon fontSize="small" color="action" />
+          </InputAdornment>
+        ),
+        endAdornment:
+          value && onClear ? (
             <InputAdornment position="end">
-              <IconButton
-                size="small"
-                onClick={onClear}
-                aria-label="Clear search"
-                sx={{ p: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
+              <IconButton size="small" onClick={onClear} aria-label={clearLabel}>
                 <CloseRoundedIcon fontSize="small" />
               </IconButton>
             </InputAdornment>
           ) : undefined,
-        },
-      }}
-      sx={{
-        '& .MuiOutlinedInput-root': {
-          borderRadius: `${radiusTokens.md}px`,
-          backgroundColor: 'background.paper',
-        },
-        ...sx,
-      }}
-      {...props}
-    />
-  );
-};
+      },
+    }}
+    {...props}
+  />
+);

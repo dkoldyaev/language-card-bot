@@ -1,14 +1,6 @@
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import TranslateRoundedIcon from '@mui/icons-material/TranslateRounded';
-import {
-  alpha,
-  Box,
-  Button,
-  Chip,
-  Typography,
-} from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useActiveDictionaryId } from '../../../shared/hooks/useActiveDictionaryId';
@@ -16,13 +8,19 @@ import { useTranslation } from '../../../shared/i18n/I18nContext';
 import {
   AppButton,
   AppCard,
-  colorTokens,
+  AppChip,
+  CardHeader,
+  Grid,
+  Heading,
+  InlineStat,
+  LegendDot,
   PageContainer,
   PageHeader,
-  radiusTokens,
-  spacingTokens,
+  SegmentedBar,
+  Stack,
+  Text,
 } from '../../../shared/ui';
-import useStore, { isRetryableStatus } from '../../../store/useStore';
+import useStore, { type DictionaryWord, isRetryableStatus } from '../../../store/useStore';
 import CreateDictionaryDialog from '../../dictionary/components/CreateDictionaryDialog';
 import { fetchDashboardStats } from '../api/dashboard.api';
 import CardsProblemNotice from '../components/CardsProblemNotice';
@@ -31,6 +29,21 @@ import FirstWordsCard from '../components/FirstWordsCard';
 import NeedsAttentionWidget from '../components/NeedsAttentionWidget';
 import QuickAddWordCard from '../components/QuickAddWordCard';
 import WeeklyActivityChart from '../components/WeeklyActivityChart';
+
+/** The newest words of the deck as chips, with a way to the full list. */
+function FreshWords({ words, action, description }: { words: DictionaryWord[]; action?: React.ReactNode; description?: string }) {
+  const { t } = useTranslation();
+  return (
+    <AppCard padding="compact">
+      <CardHeader title={t('dashboard.freshOverline')} subtitle={description} action={action} />
+      <Stack direction="row" wrap gap="xs">
+        {words.map((word) => (
+          <AppChip key={word.id} variant="word" size="medium" label={word.text} />
+        ))}
+      </Stack>
+    </AppCard>
+  );
+}
 
 export default function Dashboard() {
   const { t } = useTranslation();
@@ -95,364 +108,167 @@ export default function Dashboard() {
   };
 
   return (
-    <PageContainer size="default" sx={{ pb: spacingTokens.page_outer_vertical_padding.md * 1.5 }}>
-      {/* Header Greeting */}
+    <PageContainer size="default">
       <PageHeader
         overline={t('dashboard.overline')}
         title={profile && !profile.isAnonymous ? t('dashboard.welcomeUser', { name: profile.username }) : t('dashboard.welcomeGuest')}
         subtitle={t('dashboard.desc')}
       />
 
-      {/* KPI Bar for Active Users */}
       {hasQuizzes && dashboardStats && <DashboardKpiBar stats={dashboardStats} />}
 
-      {/* STATE 1: Empty Dictionary (Onboarding) */}
-      {isDeckEmpty && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
-          {activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={() => loadStats()} />}
-        </Box>
-      )}
+      {/* An empty deck: the one onboarding step. */}
+      {isDeckEmpty && activeDict && <FirstWordsCard dictionary={activeDict} onWordsAdded={() => loadStats()} />}
 
-      {/* STATE 2: Words Added, No Quizzes Yet */}
+      {/* Words added, no quiz yet. */}
       {!isDeckEmpty && !hasQuizzes && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', lg: '1.45fr 1fr' },
-              gap: spacingTokens.element_group_gap * 2.5,
-              alignItems: 'stretch',
-            }}
-          >
+        <>
+          <Grid layout="mainAside" gap="lg">
             <AppCard variant="hero" padding="spacious">
-              <Typography variant="overline" sx={{ color: 'primary.main', fontWeight: 800 }}>
-                {noCardsToMake ? t('dashboard.noCardsOverline') : t('dashboard.readyHeroTitle')}
-              </Typography>
-              <Typography
-                variant="h3"
-                component="h2"
-                sx={{
-                  color: 'text.primary',
-                  mt: 0.5,
-                  mb: 1,
-                  fontSize: { xs: '1.8rem', sm: '2.2rem' },
-                  fontWeight: 800,
-                }}
-              >
-                {noCardsToMake ? t('dashboard.noCardsTitle') : t('dashboard.readyTitle')}
-              </Typography>
-              {!noCardsToMake && (
-                <Typography
-                  variant="body1"
-                  sx={{ color: 'text.secondary', maxWidth: 480, mb: spacingTokens.section_header_gap * 1.5 }}
-                >
-                  {t('dashboard.readyHeroDesc', { count: totalWords })}
-                </Typography>
-              )}
+              <Stack gap="md" align="start">
+                <Stack gap="xs">
+                  <Text variant="eyebrow">{noCardsToMake ? t('dashboard.noCardsOverline') : t('dashboard.readyHeroTitle')}</Text>
+                  <Heading size="hero" as="h2">
+                    {noCardsToMake ? t('dashboard.noCardsTitle') : t('dashboard.readyTitle')}
+                  </Heading>
+                  {!noCardsToMake && (
+                    <Text tone="muted" measure>
+                      {t('dashboard.readyHeroDesc', { count: totalWords })}
+                    </Text>
+                  )}
+                </Stack>
 
-              {/* Cards need a definition first; it arrives a few seconds after a word is added. */}
-              {noCardsToMake ? (
-                <CardsProblemNotice words={problemWords} noCardsYet onOpenDictionary={openDictionary} />
-              ) : (
-                <AppButton
-                  variant="secondary"
-                  size="large"
-                  onClick={startQuiz}
-                  disabled={!hasCards}
-                  loading={!hasCards}
-                  endIcon={<ArrowForwardRoundedIcon />}
-                  data-testid="dashboard-start-quiz"
-                >
-                  {hasCards ? t('dashboard.startQuizBtn') : t('firstWords.preparingCards')}
-                </AppButton>
-              )}
-              {hasCards && problemWords.length > 0 && (
-                <CardsProblemNotice words={problemWords} noCardsYet={false} onOpenDictionary={openDictionary} />
-              )}
-            </AppCard>
-
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2 }}>
-              <QuickAddWordCard onWordAdded={() => loadStats()} />
-
-              <AppCard padding="compact">
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                    {t('dashboard.yourDeck')}
-                  </Typography>
-                  <Button
-                    size="small"
-                    onClick={openDictionary}
-                    startIcon={<TranslateRoundedIcon fontSize="small" />}
-                    sx={{ textTransform: 'none', fontWeight: 700 }}
-                  >
-                    {t('dashboard.manageVocabulary')}
-                  </Button>
-                </Box>
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-                  <Box>
-                    <Typography
-                      variant="h4"
-                      sx={{
-                        color: (th) => (th.palette.mode === 'dark' ? th.palette.primary.light : 'primary.dark'),
-                        fontWeight: 800,
-                      }}
-                    >
-                      {totalWords}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {t('dashboard.wordsSaved')}
-                    </Typography>
-                  </Box>
-                  <Box>
-                    <Typography
-                      variant="h4"
-                      sx={{
-                        color: (th) => (th.palette.mode === 'dark' ? th.palette.primary.light : 'primary.dark'),
-                        fontWeight: 800,
-                      }}
-                    >
-                      {totalDefinitions}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {t('dashboard.definitions')}
-                    </Typography>
-                  </Box>
-                </Box>
-              </AppCard>
-            </Box>
-          </Box>
-
-          {/* Word Preview Chips */}
-          <AppCard padding="compact">
-            <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.5 }}>
-              {t('dashboard.freshOverline')}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {t('dashboard.freshDesc')}
-            </Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: spacingTokens.element_group_gap }}>
-              {recentWords.map((word) => (
-                <Chip
-                  key={word.id}
-                  label={word.text}
-                  variant="outlined"
-                  sx={{
-                    borderRadius: `${radiusTokens.sm}px`,
-                    px: 0.75,
-                    borderColor: 'divider',
-                    backgroundColor: (th) =>
-                      th.palette.mode === 'dark' ? alpha(th.palette.primary.main, 0.1) : '#FBFCFE',
-                    fontWeight: 600,
-                    '&:hover': {
-                      borderColor: 'primary.main',
-                      backgroundColor: (th) =>
-                        alpha(th.palette.primary.main, th.palette.mode === 'dark' ? 0.2 : 0.04),
-                    },
-                  }}
-                />
-              ))}
-            </Box>
-          </AppCard>
-        </Box>
-      )}
-
-      {/* STATE 3: Active Quizzing User */}
-      {!isDeckEmpty && hasQuizzes && dashboardStats && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.section_vertical_gap }}>
-          {/* Action Row: Start Round & Difficult Words */}
-          <AppCard variant="hero" padding="compact">
-            <Box
-              sx={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 2,
-              }}
-            >
-              <Box>
-                <Typography variant="overline" sx={{ color: 'primary.main', fontWeight: 800 }}>
-                  {t('dashboard.reviewDeck')}
-                </Typography>
-                <Typography variant="h4" component="h2" sx={{ color: 'text.primary', fontWeight: 800, mt: 0.2 }}>
-                  {t('dashboard.readyTitle')}
-                </Typography>
-                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-                  {t('dashboard.readyDesc')}
-                </Typography>
-              </Box>
-
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: spacingTokens.element_group_gap * 1.5, flexWrap: 'wrap' }}>
-                {dashboardStats.needsAttention.length > 0 && (
+                {/* Cards need a definition first; it arrives a few seconds after a word is added. */}
+                {noCardsToMake ? (
+                  <CardsProblemNotice words={problemWords} noCardsYet onOpenDictionary={openDictionary} />
+                ) : (
                   <AppButton
-                    variant="outline"
+                    variant="secondary"
+                    size="large"
                     onClick={startQuiz}
+                    disabled={!hasCards}
+                    loading={!hasCards}
+                    endIcon={<ArrowForwardRoundedIcon />}
+                    fullWidthOnMobile
+                    data-testid="dashboard-start-quiz"
                   >
-                    {t('dashboard.practiceMistakesBtn')}
+                    {hasCards ? t('dashboard.startQuizBtn') : t('firstWords.preparingCards')}
                   </AppButton>
                 )}
-                <AppButton
-                  variant="secondary"
-                  size="large"
-                  onClick={startQuiz}
-                  startIcon={<PlayArrowRoundedIcon />}
-                  endIcon={<ArrowForwardRoundedIcon />}
-                >
-                  {t('dashboard.startQuizBtn')}
-                </AppButton>
-              </Box>
-            </Box>
+                {hasCards && problemWords.length > 0 && (
+                  <CardsProblemNotice words={problemWords} noCardsYet={false} onOpenDictionary={openDictionary} />
+                )}
+              </Stack>
+            </AppCard>
+
+            <Stack gap="md">
+              <QuickAddWordCard onWordAdded={() => loadStats()} />
+              <AppCard padding="compact">
+                <CardHeader
+                  title={t('dashboard.yourDeck')}
+                  action={
+                    <AppButton variant="link" size="small" onClick={openDictionary} startIcon={<TranslateRoundedIcon fontSize="small" />}>
+                      {t('dashboard.manageVocabulary')}
+                    </AppButton>
+                  }
+                />
+                <Grid columns={2}>
+                  <InlineStat value={totalWords} label={t('dashboard.wordsSaved')} />
+                  <InlineStat value={totalDefinitions} label={t('dashboard.definitions')} />
+                </Grid>
+              </AppCard>
+            </Stack>
+          </Grid>
+
+          <FreshWords words={recentWords} description={t('dashboard.freshDesc')} />
+        </>
+      )}
+
+      {/* A learner who has practised. */}
+      {!isDeckEmpty && hasQuizzes && dashboardStats && (
+        <>
+          <AppCard variant="hero" padding="normal">
+            <Stack direction={{ xs: 'column', md: 'row' }} gap="md" align={{ xs: 'stretch', md: 'center' }} justify="between">
+              <Stack gap="xxs">
+                <Text variant="eyebrow">{t('dashboard.reviewDeck')}</Text>
+                <Heading size="section" as="h2">
+                  {t('dashboard.readyTitle')}
+                </Heading>
+                <Text variant="small" tone="muted">
+                  {t('dashboard.readyDesc')}
+                </Text>
+              </Stack>
+              <AppButton
+                variant="secondary"
+                size="large"
+                onClick={startQuiz}
+                startIcon={<PlayArrowRoundedIcon />}
+                fullWidthOnMobile
+              >
+                {t('dashboard.startQuizBtn')}
+              </AppButton>
+            </Stack>
           </AppCard>
 
           {problemWords.length > 0 && (
             <CardsProblemNotice words={problemWords} noCardsYet={false} onOpenDictionary={openDictionary} />
           )}
 
-          {/* Two-Column Cockpit Layout */}
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', lg: '1.25fr 1fr' },
-              gap: spacingTokens.element_group_gap * 2.5,
-              alignItems: 'start',
-            }}
-          >
-            {/* Left Column */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2.5 }}>
-              {/* Mastery Progress Bar */}
+          <Grid layout="mainAside" gap="lg" align="start">
+            <Stack gap="lg">
               <AppCard padding="compact">
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                    {t('dashboard.masteryTitle')}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {dashboardStats.accuracy}% {t('dashboard.accuracyTitle')}
-                  </Typography>
-                </Box>
-
-                {/* Visual stacked bar */}
-                <Box
-                  sx={{
-                    display: 'flex',
-                    height: 10,
-                    borderRadius: 5,
-                    overflow: 'hidden',
-                    mb: 2,
-                    backgroundColor: (th) =>
-                      th.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#F3F4F6',
-                  }}
-                >
-                  <Box
-                    sx={{
-                      width: `${totalWords > 0 ? (dashboardStats.mastery.masteredWords / totalWords) * 100 : 0}%`,
-                      backgroundColor: colorTokens.learningStatus.mastered.color,
-                    }}
+                <CardHeader
+                  title={t('dashboard.masteryTitle')}
+                  action={
+                    <Text variant="caption" tone="muted">
+                      {dashboardStats.accuracy}% {t('dashboard.accuracyTitle')}
+                    </Text>
+                  }
+                />
+                <Stack gap="md">
+                  <SegmentedBar
+                    aria-label={t('dashboard.masteryTitle')}
+                    segments={[
+                      { state: 'mastered', value: dashboardStats.mastery.masteredWords },
+                      { state: 'learning', value: dashboardStats.mastery.learningWords },
+                      { state: 'new', value: dashboardStats.mastery.newWords },
+                    ]}
                   />
-                  <Box
-                    sx={{
-                      width: `${totalWords > 0 ? (dashboardStats.mastery.learningWords / totalWords) * 100 : 0}%`,
-                      backgroundColor: colorTokens.learningStatus.learning.color,
-                    }}
-                  />
-                  <Box
-                    sx={{
-                      width: `${totalWords > 0 ? (dashboardStats.mastery.newWords / totalWords) * 100 : 0}%`,
-                      backgroundColor: (th) =>
-                        th.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.2)' : '#E5E7EB',
-                    }}
-                  />
-                </Box>
-
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Box
-                      sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        backgroundColor: colorTokens.learningStatus.mastered.color,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                      {t('dashboard.masteredCount', { count: dashboardStats.mastery.masteredWords })}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Box
-                      sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        backgroundColor: colorTokens.learningStatus.learning.color,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                      {t('dashboard.learningCount', { count: dashboardStats.mastery.learningWords })}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Box
-                      sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        backgroundColor: '#9CA3AF',
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                      {t('dashboard.newCount', { count: dashboardStats.mastery.newWords })}
-                    </Typography>
-                  </Box>
-                </Box>
+                  <Stack direction="row" wrap gap="md" justify="between">
+                    <Stack direction="row" gap="xs" align="center">
+                      <LegendDot state="mastered" />
+                      <Text variant="caption" weight="bold">{t('dashboard.masteredCount', { count: dashboardStats.mastery.masteredWords })}</Text>
+                    </Stack>
+                    <Stack direction="row" gap="xs" align="center">
+                      <LegendDot state="learning" />
+                      <Text variant="caption" weight="bold">{t('dashboard.learningCount', { count: dashboardStats.mastery.learningWords })}</Text>
+                    </Stack>
+                    <Stack direction="row" gap="xs" align="center">
+                      <LegendDot state="new" />
+                      <Text variant="caption" weight="bold">{t('dashboard.newCount', { count: dashboardStats.mastery.newWords })}</Text>
+                    </Stack>
+                  </Stack>
+                </Stack>
               </AppCard>
 
-              {/* Needs Attention Widget */}
               <NeedsAttentionWidget items={dashboardStats.needsAttention} />
 
-              {/* Fresh in Deck */}
-              <AppCard padding="compact">
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                    {t('dashboard.freshOverline')}
-                  </Typography>
-                  <Button
-                    size="small"
-                    onClick={openDictionary}
-                    sx={{ textTransform: 'none', fontWeight: 700 }}
-                  >
+              <FreshWords
+                words={recentWords}
+                action={
+                  <AppButton variant="link" size="small" onClick={openDictionary}>
                     {t('dashboard.dictionaryBtn')}
-                  </Button>
-                </Box>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: spacingTokens.element_group_gap }}>
-                  {recentWords.map((word) => (
-                    <Chip
-                      key={word.id}
-                      label={word.text}
-                      variant="outlined"
-                      sx={{
-                        borderRadius: `${radiusTokens.sm}px`,
-                        px: 0.5,
-                        borderColor: 'divider',
-                        backgroundColor: (th) =>
-                          th.palette.mode === 'dark' ? alpha(th.palette.primary.main, 0.1) : '#FBFCFE',
-                        fontWeight: 600,
-                      }}
-                    />
-                  ))}
-                </Box>
-              </AppCard>
-            </Box>
+                  </AppButton>
+                }
+              />
+            </Stack>
 
-            {/* Right Column */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: spacingTokens.element_group_gap * 2.5 }}>
+            <Stack gap="lg">
               <WeeklyActivityChart activity={dashboardStats.weeklyActivity} />
               <QuickAddWordCard onWordAdded={() => loadStats()} />
-            </Box>
-          </Box>
-        </Box>
+            </Stack>
+          </Grid>
+        </>
       )}
       <CreateDictionaryDialog
         open={createDialogOpen}

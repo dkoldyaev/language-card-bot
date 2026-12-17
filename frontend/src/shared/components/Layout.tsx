@@ -1,22 +1,20 @@
-import { Alert, alpha, Box, Button, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, Link as RouterLink, useParams } from 'react-router-dom';
+import { Outlet, useParams } from 'react-router-dom';
 import CreateDictionaryDialog from '../../features/dictionary/components/CreateDictionaryDialog';
 import useStore from '../../store/useStore';
 import apiClient from '../api/client';
 import { useActiveDictionaryId } from '../hooks/useActiveDictionaryId';
 import { useDictionaryCapabilities } from '../hooks/useDictionaryCapabilities';
+import { useShellNavigation } from '../hooks/useShellNavigation';
 import { isSupportedLocale, useTranslation } from '../i18n/I18nContext';
 import { defaultLanguagePair } from '../lib/defaultLanguages';
-import { radiusTokens, spacingTokens } from '../ui/tokens';
+import { AppButton, AppShell, Notice } from '../ui';
 import DictionarySelector from './DictionarySelector';
 import LocaleSwitcher from './LocaleSwitcher';
-import Sidebar from './Sidebar';
 import ThemeSwitcher from './ThemeSwitcher';
 
 export default function Layout() {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const navigation = useShellNavigation();
   const { t, locale } = useTranslation();
   const { canSwitch: canSwitchDictionaries } = useDictionaryCapabilities();
   const token = useStore((state) => state.token);
@@ -141,114 +139,41 @@ export default function Layout() {
   }, [token, hasNoDictionary, setDictionaries, setActiveDictionaryId]);
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
-      <Sidebar />
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          ml: isMobile ? 0 : '264px',
-          pb: isMobile ? '92px' : 0,
-          minHeight: '100dvh',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {isMobile ? (
-          <Box
-            sx={{
-              minHeight: 64,
-              px: spacingTokens.page_outer_horizontal_padding,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              backgroundColor: (th) => alpha(th.palette.background.default, 0.92),
-              borderBottom: '1px solid',
-              borderColor: 'divider',
-              backdropFilter: 'blur(14px)',
-            }}
+    <AppShell
+      brandName="CardBot"
+      brandSubtitle={t('nav.brandSubtitle')}
+      logoSrc="/favicon.svg"
+      navLabel="Main navigation"
+      navHeading={t('nav.workspace')}
+      {...navigation}
+      toolbar={
+        <>
+          <ThemeSwitcher />
+          {canSwitchDictionaries && <DictionarySelector />}
+          <LocaleSwitcher />
+        </>
+      }
+      banner={
+        isAnonymous && (
+          <Notice
+            tone="info"
+            data-testid="guest-banner"
+            sideAction={
+              <AppButton variant="outline" size="small" to={`/${locale}/login`} data-testid="guest-banner-auth-btn">
+                {t('guest.bannerAction')}
+              </AppButton>
+            }
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: spacingTokens.element_group_gap }}>
-              <Box component="img" src="/favicon.svg" alt="" sx={{ width: 28, height: 28 }} />
-              <Typography sx={{ fontWeight: 800, letterSpacing: '-0.035em' }}>CardBot</Typography>
-            </Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: spacingTokens.element_group_gap, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <ThemeSwitcher />
-              {canSwitchDictionaries && <DictionarySelector />}
-              <LocaleSwitcher />
-            </Box>
-          </Box>
-        ) : (
-          <Box
-            sx={{
-              maxWidth: 1120,
-              width: '100%',
-              mx: 'auto',
-              px: spacingTokens.page_outer_horizontal_padding,
-              pt: spacingTokens.page_outer_vertical_padding,
-              pb: 0,
-              display: 'flex',
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              gap: spacingTokens.element_group_gap * 1.5,
-              flexWrap: 'wrap',
-            }}
-          >
-            <ThemeSwitcher />
-            {canSwitchDictionaries && <DictionarySelector />}
-            <LocaleSwitcher />
-          </Box>
-        )}
-
-        <Box
-          sx={{
-            maxWidth: 1120,
-            width: '100%',
-            mx: 'auto',
-            px: spacingTokens.page_outer_horizontal_padding,
-            py: spacingTokens.page_outer_vertical_padding,
-            flexGrow: 1,
-          }}
-        >
-          {isAnonymous && (
-            <Alert
-              severity="info"
-              data-testid="guest-banner"
-              action={
-                <Button
-                  component={RouterLink}
-                  to={`/${locale}/login`}
-                  color="inherit"
-                  size="small"
-                  variant="outlined"
-                  data-testid="guest-banner-auth-btn"
-                  sx={{ borderRadius: `${radiusTokens.sm}px`, fontWeight: 700, textTransform: 'none', whiteSpace: 'nowrap' }}
-                >
-                  {t('guest.bannerAction')}
-                </Button>
-              }
-              sx={{
-                borderRadius: `${radiusTokens.lg}px`,
-                mb: spacingTokens.section_header_gap * 1.5,
-                alignItems: 'center',
-                // On a phone the button moves under the text instead of squeezing it into a column.
-                flexWrap: 'wrap',
-                '& .MuiAlert-message': { flex: '1 1 220px' },
-                '& .MuiAlert-action': { ml: 'auto', mr: 0, pl: { xs: 0, sm: 2 } },
-                backgroundColor: (th) => th.palette.mode === 'dark' ? alpha(th.palette.info.main, 0.15) : '#EBF5FF',
-              }}
-            >
-              {t('guest.bannerText')}
-            </Alert>
-          )}
-
-          <Outlet />
-        </Box>
-      </Box>
+            {t('guest.bannerText')}
+          </Notice>
+        )
+      }
+    >
+      <Outlet />
       <CreateDictionaryDialog
         open={hasLoadedDictionaries && createDictionaryOpen}
         onClose={() => setCreateDictionaryOpen(false)}
       />
-    </Box>
+    </AppShell>
   );
 }

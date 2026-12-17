@@ -1,6 +1,6 @@
-import { Chip, CircularProgress } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n/I18nContext';
+import { AppChip, type AppChipVariant, InlineSpinner } from '../ui';
 
 type MercureWordItem = string | { word?: string };
 
@@ -69,32 +69,26 @@ export default function StatusChip({ word, isProcessing }: { word: string; isPro
 
   let label = activeStatus;
   let icon: React.ReactElement | undefined;
-  let color: 'default' | 'primary' | 'secondary' | 'error' | 'info' | 'success' | 'warning' = 'default';
+  let variant: AppChipVariant = 'default';
 
   switch (activeStatus) {
     case 'processing':
       label = t('common.fetching');
-      icon = <CircularProgress size={14} color="inherit" />;
-      color = 'primary';
+      icon = <InlineSpinner />;
+      variant = 'info';
       break;
     case 'definitions_received':
       label = t('common.processingDefinitions');
-      icon = <CircularProgress size={14} color="inherit" />;
-      color = 'info';
+      icon = <InlineSpinner />;
+      variant = 'info';
       break;
     case 'duplicate':
       label = t('common.duplicate');
-      color = 'warning';
+      variant = 'warning';
       break;
   }
 
   return (
-    <Chip
-      size="small"
-      label={label}
-      color={color}
-      icon={icon}
-      sx={{ mr: 1, fontWeight: 600, fontSize: '0.7rem' }}
-    />
+    <AppChip label={label} variant={variant} icon={icon} />
   );
 }

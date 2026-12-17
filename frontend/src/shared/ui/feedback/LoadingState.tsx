@@ -1,37 +1,41 @@
-import { Box, type BoxProps, CircularProgress, Typography } from '@mui/material';
+import { Box, CircularProgress } from '@mui/material';
 import type React from 'react';
+import { Text } from '../typography/Text';
 
-export interface LoadingStateProps extends BoxProps {
+export interface LoadingStateProps {
   message?: string;
-  minHeight?: number | string;
+  /** `page` fills most of the screen; `block` is the height of a card. */
+  size?: 'page' | 'block' | 'inline';
+  'data-testid'?: string;
 }
 
-export const LoadingState: React.FC<LoadingStateProps> = ({
-  message,
-  minHeight = '40vh',
-  sx,
-  ...props
-}) => {
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight,
-        py: 6,
-        gap: 2,
-        ...sx,
-      }}
-      {...props}
-    >
-      <CircularProgress size={36} />
-      {message && (
-        <Typography variant="body2" color="text.secondary">
-          {message}
-        </Typography>
-      )}
-    </Box>
-  );
-};
+const MIN_HEIGHT = { page: '40vh', block: 160, inline: 0 } as const;
+
+/** A spinner with an optional line saying what is loading. */
+export const LoadingState: React.FC<LoadingStateProps> = ({ message, size = 'page', ...props }) => (
+  <Box
+    role="status"
+    sx={{
+      display: 'flex',
+      flexDirection: size === 'inline' ? 'row' : 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: MIN_HEIGHT[size],
+      py: size === 'inline' ? 0 : 6,
+      gap: size === 'inline' ? 1 : 2,
+    }}
+    {...props}
+  >
+    <CircularProgress size={size === 'inline' ? 16 : 36} />
+    {message && (
+      <Text variant="small" tone="muted">
+        {message}
+      </Text>
+    )}
+  </Box>
+);
+
+/** A small spinner inside a line of text or a chip. */
+export function InlineSpinner() {
+  return <CircularProgress size={12} color="inherit" />;
+}

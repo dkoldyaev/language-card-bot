@@ -75,7 +75,7 @@ describe('WordList Search and Select All', () => {
     expect(screen.getByRole('button', { name: /Delete \(2\)/i })).toBeInTheDocument();
   });
 
-  it('renders mini chips for presets on words and definitions', () => {
+  it('renders mini chips for presets on words and definitions', async () => {
     useStore.setState({
       dictionary: [
         {
@@ -101,7 +101,8 @@ describe('WordList Search and Select All', () => {
     expect(wordPresetChip).toBeInTheDocument();
     expect(wordPresetChip).toHaveTextContent('Spanish A1');
 
-    // Definition preset chip
+    // Definition preset chip: definitions are rendered when the word is opened
+    await userEvent.click(screen.getByTestId('word-card-summary'));
     const defPresetChip = screen.getByTestId('def-preset-chip-101');
     expect(defPresetChip).toBeInTheDocument();
     expect(defPresetChip).toHaveTextContent('Spanish A1');

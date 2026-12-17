@@ -1,28 +1,13 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import {
-  Alert,
-  Box,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  type PaperProps,
-  Select,
-  Typography,
-} from '@mui/material';
 import { isAxiosError } from 'axios';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
 import { getInitialBaseLanguage, saveBaseLanguage } from '../../../shared/i18n/helpers';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../../shared/i18n/types';
-import { AppButton, AppTextField, radiusTokens, spacingTokens } from '../../../shared/ui';
+import { AppButton, AppDialog, AppSelect, AppTextField, Notice, Stack } from '../../../shared/ui';
 import useStore, { type DictionaryItem } from '../../../store/useStore';
 
-type DialogPaperSlotProps = PaperProps & { 'data-testid'?: string };
 interface CreateDictionaryDialogProps {
   open: boolean;
   onClose: () => void;
@@ -52,8 +37,7 @@ export default function CreateDictionaryDialog({
     saveBaseLanguage(newBase);
   };
 
-  const handleSubmit = async (e?: FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSubmit = async () => {
     if (!targetLanguage || !baseLanguage) {
       setError(t('dialogs.selectBothLangsError'));
       return;
@@ -106,128 +90,60 @@ export default function CreateDictionaryDialog({
     onCancel?.();
   };
 
+  const languageOptions = SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: t(`languages.${code}`) }));
+
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={handleCancel}
-      disableAutoFocus
-      disableEnforceFocus
-      transitionDuration={0}
-      fullWidth
-      maxWidth="xs"
-      slotProps={{
-        paper: {
-          'data-testid': 'create-dictionary-dialog-paper',
-          sx: {
-            borderRadius: `${radiusTokens.lg}px`,
-            p: 1,
-          },
-        } as DialogPaperSlotProps,
-      }}
-    >
-      <DialogTitle sx={{ pb: 1, pt: 2, px: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Box
-            sx={{
-              width: 36,
-              height: 36,
-              display: 'grid',
-              placeItems: 'center',
-              borderRadius: '50%',
-              backgroundColor: '#FBE8E0',
-              color: 'secondary.dark',
-              flexShrink: 0,
-            }}
+      size="xs"
+      title={t('dialogs.createDeckTitle')}
+      description={t('dialogs.createDeckDesc')}
+      onSubmit={handleSubmit}
+      data-testid="create-dictionary-dialog"
+      actions={
+        <>
+          <AppButton variant="ghost" onClick={handleCancel} disabled={submitting} data-testid="create-dictionary-cancel-btn">
+            {t('dialogs.cancel')}
+          </AppButton>
+          <AppButton
+            type="submit"
+            disabled={submitting}
+            loading={submitting}
+            data-testid="create-dictionary-dialog-submit"
+            startIcon={<AddRoundedIcon />}
           >
-            <AddRoundedIcon fontSize="small" />
-          </Box>
-          <Typography variant="h6" sx={{ fontWeight: 800 }}>{t('dialogs.createDeckTitle')}</Typography>
-        </Box>
-      </DialogTitle>
-
-      <DialogContent sx={{ px: 3, pt: 1 }}>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-          {t('dialogs.createDeckDesc')}
-        </Typography>
-
-        {error && (
-          <Alert severity="error" sx={{ mb: 2, borderRadius: `${radiusTokens.sm}px` }}>
-            {error}
-          </Alert>
-        )}
-
-        <Box
-          sx={{ display: 'grid', gap: spacingTokens.form_field_gap }}
-        >
-          <FormControl fullWidth>
-            <InputLabel id="target-language-label">{t('dialogs.targetLangLabel')}</InputLabel>
-            <Select
-              labelId="target-language-label"
-              value={targetLanguage}
-              label={t('dialogs.targetLangLabel')}
-              onChange={(e) => setTargetLanguage(e.target.value as LanguageCode)}
-              inputProps={{ 'data-testid': 'dialog-target-language-select' }}
-              sx={{ borderRadius: `${radiusTokens.md}px` }}
-            >
-              {SUPPORTED_LANGUAGES.map((langCode) => (
-                <MenuItem key={langCode} value={langCode}>
-                  {t(`languages.${langCode}`)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <FormControl fullWidth>
-            <InputLabel id="base-language-label">{t('dialogs.nativeLangLabel')}</InputLabel>
-            <Select
-              labelId="base-language-label"
-              value={baseLanguage}
-              label={t('dialogs.nativeLangLabel')}
-              onChange={(e) => handleBaseLanguageChange(e.target.value as LanguageCode)}
-              inputProps={{ 'data-testid': 'dialog-native-language-select' }}
-              sx={{ borderRadius: `${radiusTokens.md}px` }}
-            >
-              {SUPPORTED_LANGUAGES.map((langCode) => (
-                <MenuItem key={langCode} value={langCode}>
-                  {t(`languages.${langCode}`)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <AppTextField
-            label={t('dialogs.dictNameLabel')}
-            placeholder={t('dialogs.dictNamePlaceholder', { target: targetLanguage, base: baseLanguage })}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            helperText={t('dialogs.dictNameHelper')}
-            fullWidth
-          />
-        </Box>
-      </DialogContent>
-
-      <DialogActions sx={{ px: 3, pb: 2.5, pt: 1.5, gap: 1 }}>
-        <AppButton
-          variant="ghost"
-          size="small"
-          onClick={handleCancel}
-          disabled={submitting}
-          data-testid="create-dictionary-cancel-btn"
-        >
-          {t('dialogs.cancel')}
-        </AppButton>
-        <AppButton
-          variant="primary"
-          size="small"
-          onClick={() => handleSubmit()}
-          disabled={submitting}
-          loading={submitting}
-          data-testid="create-dictionary-dialog-submit"
-          startIcon={<AddRoundedIcon />}
-        >
-          {submitting ? t('dialogs.creatingDeckBtn') : t('dialogs.createDeckBtn')}
-        </AppButton>
-      </DialogActions>
-    </Dialog>
+            {submitting ? t('dialogs.creatingDeckBtn') : t('dialogs.createDeckBtn')}
+          </AppButton>
+        </>
+      }
+    >
+      <Stack gap="md">
+        {error && <Notice tone="error">{error}</Notice>}
+        <AppSelect
+          label={t('dialogs.targetLangLabel')}
+          value={targetLanguage}
+          options={languageOptions}
+          onChange={setTargetLanguage}
+          width="full"
+          inputTestId="dialog-target-language-select"
+        />
+        <AppSelect
+          label={t('dialogs.nativeLangLabel')}
+          value={baseLanguage}
+          options={languageOptions}
+          onChange={handleBaseLanguageChange}
+          width="full"
+          inputTestId="dialog-native-language-select"
+        />
+        <AppTextField
+          label={t('dialogs.dictNameLabel')}
+          placeholder={t('dialogs.dictNamePlaceholder', { target: targetLanguage, base: baseLanguage })}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          helperText={t('dialogs.dictNameHelper')}
+        />
+      </Stack>
+    </AppDialog>
   );
 }

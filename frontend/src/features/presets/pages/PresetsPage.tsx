@@ -2,21 +2,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import LayersRoundedIcon from '@mui/icons-material/LayersRounded';
-import {
-  Alert,
-  alpha,
-  Box,
-  FormControl,
-  FormHelperText,
-  InputLabel,
-  MenuItem,
-  Select,
-  Stack,
-  Typography,
-} from '@mui/material';
-import type { Theme } from '@mui/material/styles';
 import { isAxiosError } from 'axios';
-import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import apiClient from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
@@ -26,14 +12,16 @@ import {
   AppCard,
   AppDialog,
   AppIconButton,
+  AppSelect,
   AppTextField,
   ConfirmDialog,
   EmptyState,
+  Grid,
   LoadingState,
+  Notice,
   PageContainer,
   PageHeader,
-  radiusTokens,
-  spacingTokens,
+  Stack,
 } from '../../../shared/ui';
 import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import AddPresetToDictionaryDialog from '../components/AddPresetToDictionaryDialog';
@@ -177,8 +165,7 @@ export default function PresetsPage() {
     setDialogOpen(true);
   };
 
-  const handleSavePreset = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSavePreset = async () => {
     setFormError(null);
 
     if (!formTitle.trim()) {
@@ -297,101 +284,63 @@ export default function PresetsPage() {
 
   return (
     <PageContainer size="wide">
-      {/* Header */}
       <PageHeader
-        title={
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <LayersRoundedIcon sx={{ fontSize: 32, color: 'primary.main' }} />
-            <span>{t('presets.catalogTitle')}</span>
-          </Box>
-        }
+        title={t('presets.catalogTitle')}
         subtitle={t('presets.catalogDesc')}
         action={
           isAdmin ? (
-            <AppButton
-              variant="primary"
-              startIcon={<AddRoundedIcon />}
-              onClick={handleOpenCreate}
-            >
+            <AppButton startIcon={<AddRoundedIcon />} onClick={handleOpenCreate} fullWidthOnMobile>
               {t('presets.createPresetBtn')}
             </AppButton>
           ) : undefined
         }
       />
 
-      {/* Alerts */}
       {error && (
-        <Alert severity="error" sx={{ mb: spacingTokens.element_group_gap * 2, borderRadius: `${radiusTokens.sm}px` }} onClose={() => setError(null)}>
+        <Notice tone="error" onClose={() => setError(null)}>
           {error}
-        </Alert>
+        </Notice>
       )}
       {successMessage && (
-        <Alert severity="success" sx={{ mb: spacingTokens.element_group_gap * 2, borderRadius: `${radiusTokens.sm}px` }} onClose={() => setSuccessMessage(null)}>
+        <Notice tone="success" onClose={() => setSuccessMessage(null)}>
           {successMessage}
-        </Alert>
+        </Notice>
       )}
 
-      {/* Filter Bar */}
-      <AppCard padding="compact" sx={{ mb: spacingTokens.section_vertical_gap }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 2 }}>
-          <FormControl size="small">
-            <InputLabel id="filter-lang-label">{t('presets.filterByLang')}</InputLabel>
-            <Select
-              labelId="filter-lang-label"
-              value={selectedLanguage}
-              label={t('presets.filterByLang')}
-              onChange={(e) => setSelectedLanguage(e.target.value)}
-              sx={{ borderRadius: `${radiusTokens.sm}px` }}
-            >
-              <MenuItem value="all">{t('presets.allLanguages')}</MenuItem>
-              {SUPPORTED_LOCALES.map((lang) => (
-                <MenuItem key={lang} value={lang}>
-                  {t(`languages.${lang}`)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small">
-            <InputLabel id="filter-level-label">{t('presets.filterByLevel')}</InputLabel>
-            <Select
-              labelId="filter-level-label"
-              value={selectedLevel}
-              label={t('presets.filterByLevel')}
-              onChange={(e) => setSelectedLevel(e.target.value)}
-              sx={{ borderRadius: `${radiusTokens.sm}px` }}
-            >
-              <MenuItem value="all">{t('presets.allLevels')}</MenuItem>
-              {allLevels.map((lvl) => (
-                <MenuItem key={lvl} value={lvl}>{lvl}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small">
-            <InputLabel id="filter-tag-label">{t('presets.filterByTag')}</InputLabel>
-            <Select
-              labelId="filter-tag-label"
-              value={selectedTag}
-              label={t('presets.filterByTag')}
-              onChange={(e) => setSelectedTag(e.target.value)}
-              sx={{ borderRadius: `${radiusTokens.sm}px` }}
-            >
-              <MenuItem value="all">{t('presets.allTags')}</MenuItem>
-              {allTags.map((tag) => (
-                <MenuItem key={tag} value={tag}>{tag}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </Box>
+      <AppCard padding="compact">
+        <Grid columns={{ xs: 1, sm: 3 }} gap="md">
+          <AppSelect
+            size="small"
+            width="full"
+            label={t('presets.filterByLang')}
+            value={selectedLanguage}
+            onChange={setSelectedLanguage}
+            options={[{ value: 'all', label: t('presets.allLanguages') }, ...SUPPORTED_LOCALES.map((lang) => ({ value: lang, label: t(`languages.${lang}`) }))]}
+          />
+          <AppSelect
+            size="small"
+            width="full"
+            label={t('presets.filterByLevel')}
+            value={selectedLevel}
+            onChange={setSelectedLevel}
+            options={[{ value: 'all', label: t('presets.allLevels') }, ...allLevels.map((level) => ({ value: level, label: level }))]}
+          />
+          <AppSelect
+            size="small"
+            width="full"
+            label={t('presets.filterByTag')}
+            value={selectedTag}
+            onChange={setSelectedTag}
+            options={[{ value: 'all', label: t('presets.allTags') }, ...allTags.map((tag) => ({ value: tag, label: tag }))]}
+          />
+        </Grid>
       </AppCard>
 
-      {/* Presets List */}
       {loading ? (
-        <LoadingState minHeight="40vh" />
+        <LoadingState size="block" />
       ) : filteredPresets.length === 0 ? (
         <EmptyState
-          icon={<LayersRoundedIcon sx={{ fontSize: 52 }} />}
+          icon={<LayersRoundedIcon />}
           title={t('presets.noPresetsFound')}
           description={
             selectedLanguage === 'all'
@@ -408,173 +357,85 @@ export default function PresetsPage() {
           variant="dashed"
         />
       ) : (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: {
-              xs: '1fr',
-              sm: 'repeat(2, 1fr)',
-              md: 'repeat(3, 1fr)',
-            },
-            gap: spacingTokens.element_group_gap * 2.5,
-          }}
-        >
-          {filteredPresets.map((preset) => {
-            const incompatible = !hasCompatibleDictionary(preset);
-
-            return (
-              <PresetCard
-                key={preset.id}
-                preset={preset}
-                isIncompatible={incompatible}
-                onAddToDictionary={handleAddToDictionaryClick}
-                adminActions={
-                  isAdmin ? (
-                    <Box sx={{ display: 'flex', gap: spacingTokens.micro_gap }}>
-                      <AppIconButton
-                        size="small"
-                        onClick={() => handleOpenEdit(preset)}
-                        tooltip={t('presets.editPresetTooltip')}
-                      >
-                        <EditRoundedIcon fontSize="small" />
-                      </AppIconButton>
-                      <AppIconButton
-                        size="small"
-                        color="error"
-                        onClick={() => handleOpenDelete(preset)}
-                        tooltip={t('presets.deletePresetTooltip')}
-                      >
-                        <DeleteOutlineRoundedIcon fontSize="small" />
-                      </AppIconButton>
-                    </Box>
-                  ) : undefined
-                }
-              />
-            );
-          })}
-        </Box>
+        <Grid columns={{ xs: 1, sm: 2, md: 3 }} gap="lg">
+          {filteredPresets.map((preset) => (
+            <PresetCard
+              key={preset.id}
+              preset={preset}
+              isIncompatible={!hasCompatibleDictionary(preset)}
+              onAddToDictionary={handleAddToDictionaryClick}
+              adminActions={
+                isAdmin ? (
+                  <>
+                    <AppIconButton size="small" onClick={() => handleOpenEdit(preset)} tooltip={t('presets.editPresetTooltip')}>
+                      <EditRoundedIcon fontSize="small" />
+                    </AppIconButton>
+                    <AppIconButton size="small" tone="danger" onClick={() => handleOpenDelete(preset)} tooltip={t('presets.deletePresetTooltip')}>
+                      <DeleteOutlineRoundedIcon fontSize="small" />
+                    </AppIconButton>
+                  </>
+                ) : undefined
+              }
+            />
+          ))}
+        </Grid>
       )}
 
-      {/* Create / Edit Dialog */}
       <AppDialog
         open={dialogOpen}
         onClose={() => !saving && setDialogOpen(false)}
-        maxWidth="md"
+        size="md"
         title={editingPreset ? t('presets.editPresetTitle') : t('presets.createPresetTitle')}
         dividers
+        onSubmit={handleSavePreset}
         actions={
           <>
-            <AppButton
-              variant="ghost"
-              onClick={() => setDialogOpen(false)}
-              disabled={saving}
-            >
+            <AppButton variant="ghost" onClick={() => setDialogOpen(false)} disabled={saving}>
               {t('common.cancel')}
             </AppButton>
-            <AppButton
-              type="submit"
-              variant="primary"
-              form="preset-form"
-              disabled={saving}
-              loading={saving}
-            >
+            <AppButton type="submit" disabled={saving} loading={saving}>
               {editingPreset ? t('presets.saveChangesBtn') : t('presets.createPresetSubmitBtn')}
             </AppButton>
           </>
         }
       >
-        <form id="preset-form" onSubmit={handleSavePreset}>
-          {formError && (
-            <Alert severity="error" sx={{ mb: 2.5, borderRadius: `${radiusTokens.sm}px` }}>
-              {formError}
-            </Alert>
-          )}
-
-          <Stack spacing={2.5}>
-            <AppTextField
-              label={t('presets.titleLabel')}
-              value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
-              placeholder={t('presets.titlePlaceholder')}
-              required
-              fullWidth
+        <Stack gap="md">
+          {formError && <Notice tone="error">{formError}</Notice>}
+          <AppTextField
+            label={t('presets.titleLabel')}
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            placeholder={t('presets.titlePlaceholder')}
+            required
+          />
+          <AppTextField
+            label={t('presets.descLabel')}
+            value={formDescription}
+            onChange={(e) => setFormDescription(e.target.value)}
+            placeholder={t('presets.descPlaceholder')}
+            multiline
+            rows={2}
+          />
+          <Grid columns={{ xs: 1, sm: 2 }} gap="md">
+            <AppSelect
+              width="full"
+              label={t('languages.targetLangLabel')}
+              value={formLanguage}
+              onChange={setFormLanguage}
+              options={SUPPORTED_LOCALES.map((lang) => ({ value: lang, label: t(`languages.${lang}`) }))}
             />
-
-            <AppTextField
-              label={t('presets.descLabel')}
-              value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
-              placeholder={t('presets.descPlaceholder')}
-              fullWidth
-              multiline
-              rows={2}
-            />
-
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-              <FormControl fullWidth>
-                <InputLabel id="preset-lang-label">{t('languages.targetLangLabel')}</InputLabel>
-                <Select
-                  labelId="preset-lang-label"
-                  value={formLanguage}
-                  label={t('languages.targetLangLabel')}
-                  onChange={(e) => setFormLanguage(e.target.value)}
-                  sx={{ borderRadius: `${radiusTokens.md}px` }}
-                  MenuProps={{
-                    disablePortal: true,
-                    transitionDuration: 0,
-                  }}
-                >
-                  {SUPPORTED_LOCALES.map((lang) => (
-                    <MenuItem key={lang} value={lang}>
-                      {t(`languages.${lang}`)}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <FormControl fullWidth>
-                <InputLabel id="preset-type-label">{t('presets.typeLabel')}</InputLabel>
-                <Select
-                  labelId="preset-type-label"
-                  value={formType}
-                  label={t('presets.typeLabel')}
-                  readOnly
-                  inputProps={{ readOnly: true }}
-                  sx={{ borderRadius: `${radiusTokens.md}px` }}
-                  MenuProps={{
-                    disablePortal: true,
-                    transitionDuration: 0,
-                  }}
-                >
-                  <MenuItem value="word-definition">word-definition</MenuItem>
-                </Select>
-                <FormHelperText>{t('presets.typeHelper')}</FormHelperText>
-              </FormControl>
-            </Box>
-
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>
-                {t('presets.bodyLabel')}
-              </Typography>
-              <AppTextField
-                value={formBody}
-                onChange={(e) => setFormBody(e.target.value)}
-                multiline
-                rows={12}
-                fullWidth
-                sx={{
-                  '& .MuiInputBase-root': {
-                    fontFamily: 'monospace',
-                    fontSize: '0.875rem',
-                    backgroundColor: (th: Theme) =>
-                      th.palette.mode === 'dark' ? alpha(th.palette.common.white, 0.04) : '#F9FAFB',
-                  },
-                }}
-                helperText={t('presets.bodyHelperText')}
-              />
-            </Box>
-          </Stack>
-        </form>
+            <AppTextField label={t('presets.typeLabel')} value={formType} disabled helperText={t('presets.typeHelper')} />
+          </Grid>
+          <AppTextField
+            label={t('presets.bodyLabel')}
+            value={formBody}
+            onChange={(e) => setFormBody(e.target.value)}
+            multiline
+            rows={12}
+            monospace
+            helperText={t('presets.bodyHelperText')}
+          />
+        </Stack>
       </AppDialog>
 
       {/* Delete Confirmation Dialog */}

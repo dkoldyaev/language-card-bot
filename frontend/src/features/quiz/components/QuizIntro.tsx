@@ -1,6 +1,5 @@
-import { Alert } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/I18nContext';
-import { radiusTokens, spacingTokens } from '../../../shared/ui/tokens';
+import { Notice } from '../../../shared/ui';
 import useStore from '../../../store/useStore';
 
 /** How a card is answered, for a learner who has not answered one yet. */
@@ -13,13 +12,8 @@ export default function QuizIntro() {
   if (dismissed || answers > 0) return null;
 
   return (
-    <Alert
-      severity="info"
-      data-testid="quiz-intro"
-      onClose={dismiss}
-      sx={{ mb: spacingTokens.element_group_gap * 2, borderRadius: `${radiusTokens.sm}px` }}
-    >
+    <Notice tone="info" data-testid="quiz-intro" onClose={dismiss}>
       {t('quiz.introText')}
-    </Alert>
+    </Notice>
   );
 }

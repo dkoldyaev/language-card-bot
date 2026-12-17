@@ -1,89 +1,59 @@
-import { alpha, Box, LinearProgress, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import type React from 'react';
+import { IconBadge, type IconBadgeTone } from '../feedback/IconBadge';
+import { ProgressBar, type ProgressTone } from '../feedback/ProgressBar';
+import { Heading } from '../typography/Heading';
+import { Text } from '../typography/Text';
 import { AppCard } from './AppCard';
 
 export interface StatCardProps {
   icon: React.ReactNode;
-  iconBg: string;
+  tone?: IconBadgeTone;
   title: string;
   value: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** 0–100: shows a bar under the value instead of the subtitle. */
   progress?: number;
-  progressColor?: string;
-  dataTestId?: string;
+  progressTone?: ProgressTone;
+  'data-testid'?: string;
 }
 
-export const StatCard: React.FC<StatCardProps> = ({
-  icon,
-  iconBg,
-  title,
-  value,
-  subtitle,
-  progress,
-  progressColor = '#2A9D8F',
-  dataTestId,
-}) => {
-  return (
-    <AppCard
-      variant="interactive"
-      padding="compact"
-      data-testid={dataTestId}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
-        <Box
-          sx={{
-            width: 40,
-            height: 40,
-            borderRadius: '50%',
-            display: 'grid',
-            placeItems: 'center',
-            backgroundColor: iconBg,
-            flexShrink: 0,
-          }}
-        >
-          {icon}
-        </Box>
-        <Typography
-          variant="caption"
-          sx={{
-            fontWeight: 800,
-            color: 'text.secondary',
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            fontSize: '0.72rem',
-          }}
-        >
-          {title}
-        </Typography>
+/** One figure with its label: words learnt, today's cards, the streak. */
+export const StatCard: React.FC<StatCardProps> = ({ icon, tone = 'primary', title, value, subtitle, progress, progressTone, ...props }) => (
+  <AppCard padding="compact" fillHeight {...props}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+      <IconBadge icon={icon} tone={tone} />
+      <Text variant="eyebrow" tone="muted">
+        {title}
+      </Text>
+    </Box>
+    <Heading size="card" as="p">
+      {value}
+    </Heading>
+    {progress !== undefined ? (
+      <Box sx={{ mt: 1.25 }}>
+        <ProgressBar value={progress} tone={progressTone} />
       </Box>
+    ) : (
+      subtitle && (
+        <Text variant="caption" tone="muted">
+          {subtitle}
+        </Text>
+      )
+    )}
+  </AppCard>
+);
 
-      <Typography variant="h5" sx={{ fontWeight: 800, color: 'text.primary', mb: 0.5 }}>
+/** A big number with its label under it, for a few figures side by side inside a card. */
+export function InlineStat({ value, label, 'data-testid': testId }: { value: React.ReactNode; label: React.ReactNode; 'data-testid'?: string }) {
+  return (
+    <Box data-testid={testId}>
+      <Heading size="figure" as="p" tone="primary">
         {value}
-      </Typography>
-
-      {progress !== undefined ? (
-        <Box sx={{ mt: 1.25 }}>
-          <LinearProgress
-            variant="determinate"
-            value={progress}
-            sx={{
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: alpha(progressColor, 0.15),
-              '& .MuiLinearProgress-bar': {
-                backgroundColor: progressColor,
-                borderRadius: 3,
-              },
-            }}
-          />
-        </Box>
-      ) : (
-        subtitle && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-            {subtitle}
-          </Typography>
-        )
-      )}
-    </AppCard>
+      </Heading>
+      <Text variant="caption" tone="muted">
+        {label}
+      </Text>
+    </Box>
   );
-};
+}

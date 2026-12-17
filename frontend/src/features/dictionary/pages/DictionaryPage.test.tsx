@@ -90,30 +90,23 @@ describe('DictionaryPage', () => {
 
     renderPage();
 
-    const heading = screen.getByRole('heading', { level: 1 });
-    expect(heading).toHaveTextContent('English Deck');
-    expect(heading).not.toHaveAttribute('contenteditable', 'true');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('English Deck');
 
-    // Click pencil icon
-    const editBtn = screen.getByTestId('edit-dictionary-title-btn');
-    await user.click(editBtn);
+    await user.click(screen.getByTestId('edit-dictionary-title-btn'));
 
-    // Now heading has contenteditable="true"
-    expect(heading).toHaveAttribute('contenteditable', 'true');
-    const saveBtn = screen.getByTestId('save-dictionary-title-btn');
-    const cancelBtn = screen.getByTestId('cancel-dictionary-title-btn');
-    expect(saveBtn).toBeInTheDocument();
-    expect(cancelBtn).toBeInTheDocument();
-
-    // Edit the text
-    heading.innerText = 'Super English Deck';
-    await user.click(saveBtn);
+    // The title turns into a field holding the current name.
+    const field = screen.getByTestId('dictionary-title-input');
+    expect(field).toHaveValue('English Deck');
+    await user.clear(field);
+    await user.type(field, 'Super English Deck');
+    await user.click(screen.getByTestId('save-dictionary-title-btn'));
 
     expect(patchSpy).toHaveBeenCalledWith('/dictionaries/1', {
       name: 'Super English Deck',
     });
     expect(useStore.getState().dictionaries.find((d) => d.id === 1)?.name).toBe('Super English Deck');
-    expect(heading).not.toHaveAttribute('contenteditable', 'true');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Super English Deck');
+    expect(screen.queryByTestId('dictionary-title-input')).not.toBeInTheDocument();
   });
 
   it('cancels edit mode without saving when cancel button is clicked', async () => {
@@ -122,17 +115,15 @@ describe('DictionaryPage', () => {
 
     renderPage();
 
-    const heading = screen.getByRole('heading', { level: 1 });
-    const editBtn = screen.getByTestId('edit-dictionary-title-btn');
-    await user.click(editBtn);
-
-    heading.innerText = 'Temporary Name';
-    const cancelBtn = screen.getByTestId('cancel-dictionary-title-btn');
-    await user.click(cancelBtn);
+    await user.click(screen.getByTestId('edit-dictionary-title-btn'));
+    const field = screen.getByTestId('dictionary-title-input');
+    await user.clear(field);
+    await user.type(field, 'Temporary Name');
+    await user.click(screen.getByTestId('cancel-dictionary-title-btn'));
 
     expect(patchSpy).not.toHaveBeenCalled();
-    expect(heading).toHaveTextContent('English Deck');
-    expect(heading).not.toHaveAttribute('contenteditable', 'true');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('English Deck');
+    expect(screen.queryByTestId('dictionary-title-input')).not.toBeInTheDocument();
   });
 
   it('does not open a create dialog when no dictionaries exist', () => {

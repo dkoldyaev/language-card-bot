@@ -33,7 +33,7 @@ export default function QuizPage() {
   if (isDictionaryLoading) {
     return (
       <PageContainer size="narrow">
-        <LoadingState minHeight="60vh" />
+        <LoadingState size="page" />
       </PageContainer>
     );
   }
@@ -57,7 +57,7 @@ export default function QuizPage() {
   if (!quizCard) {
     return (
       <PageContainer size="narrow">
-        <LoadingState minHeight="60vh" />
+        <LoadingState size="page" />
       </PageContainer>
     );
   }

@@ -1,25 +1,22 @@
-import { Box, type BoxProps, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import type React from 'react';
 import { AppCard } from '../surfaces/AppCard';
-import { spacingTokens } from '../tokens/spacing';
+import { Heading } from '../typography/Heading';
+import { Text } from '../typography/Text';
+import { IconBadge, type IconBadgeTone } from './IconBadge';
 
-export interface EmptyStateProps extends BoxProps {
+export interface EmptyStateProps {
   icon?: React.ReactNode;
-  title: string;
-  description?: string;
+  iconTone?: IconBadgeTone;
+  title?: string;
+  description?: React.ReactNode;
   action?: React.ReactNode;
   variant?: 'card' | 'dashed' | 'plain';
+  'data-testid'?: string;
 }
 
-export const EmptyState: React.FC<EmptyStateProps> = ({
-  icon,
-  title,
-  description,
-  action,
-  variant = 'card',
-  sx,
-  ...props
-}) => {
+/** What a page or a list shows when there is nothing in it yet, and what to do about it. */
+export const EmptyState: React.FC<EmptyStateProps> = ({ icon, iconTone = 'neutral', title, description, action, variant = 'card', ...props }) => {
   const content = (
     <Box
       sx={{
@@ -29,53 +26,32 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
-        ...sx,
+        gap: 1,
       }}
       {...props}
     >
       {icon && (
-        <Box
-          sx={{
-            fontSize: '3rem',
-            color: 'text.secondary',
-            mb: 1.5,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {icon}
+        <Box sx={{ mb: 1 }}>
+          <IconBadge icon={icon} tone={iconTone} size="large" />
         </Box>
       )}
-
-      <Typography variant="h5" sx={{ fontWeight: 800, mb: 0.75, maxWidth: 480 }}>
-        {title}
-      </Typography>
-
-      {description && (
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          sx={{ maxWidth: 420, mb: action ? 3 : 0, lineHeight: 1.5 }}
-        >
-          {description}
-        </Typography>
+      {title && (
+        <Heading size="card" as="h2" align="center">
+          {title}
+        </Heading>
       )}
-
-      {action && <Box sx={{ mt: spacingTokens.element_group_gap }}>{action}</Box>}
+      {description && (
+        <Text variant="small" tone="muted" align="center" measure>
+          {description}
+        </Text>
+      )}
+      {action && <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>{action}</Box>}
     </Box>
   );
 
-  if (variant === 'plain') {
-    return content;
-  }
-
+  if (variant === 'plain') return content;
   return (
-    <AppCard
-      variant={variant === 'dashed' ? 'dashed' : 'surface'}
-      padding="none"
-    >
+    <AppCard variant={variant === 'dashed' ? 'dashed' : 'surface'} padding="none">
       {content}
     </AppCard>
   );

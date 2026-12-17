@@ -1,20 +1,7 @@
 import LayersRoundedIcon from '@mui/icons-material/LayersRounded';
-import {
-  Alert,
-  alpha,
-  Box,
-  Card,
-  CardContent,
-  Chip,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  Typography,
-  useTheme,
-} from '@mui/material';
 import { useMemo, useState } from 'react';
 import { useTranslation } from '../../../shared/i18n';
+import { AppCard, AppChip, AppSelect, CardHeader, EmptyState, Grid, IconBadge, Notice, Stack } from '../../../shared/ui';
 import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import PresetCard from '../../presets/components/PresetCard';
 import { useApplyPreset } from '../../presets/hooks/useApplyPreset';
@@ -27,7 +14,6 @@ interface DictionaryPresetsProps {
 
 export default function DictionaryPresets({ dictionary, onPresetApplied }: DictionaryPresetsProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   const { apply: handleApply, applyingId, error, setError, successMessage, setSuccessMessage } = useApplyPreset(dictionary, onPresetApplied);
 
@@ -98,172 +84,76 @@ export default function DictionaryPresets({ dictionary, onPresetApplied }: Dicti
   };
 
   return (
-    <Card
-      data-testid="dictionary-presets-section"
-      sx={{
-        mb: 4,
-        border: '1px solid',
-        borderColor: 'divider',
-        backgroundColor: (th) => th.palette.mode === 'dark' ? alpha(th.palette.background.paper, 0.5) : '#FAFAF8',
-        boxShadow: '0 2px 10px rgba(0, 0, 0, 0.03)',
-      }}
-    >
-      <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
-        {/* Header */}
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 1.5,
-            mb: 2,
-          }}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Box
-              sx={{
-                width: 38,
-                height: 38,
-                display: 'grid',
-                placeItems: 'center',
-                borderRadius: '50%',
-                color: 'primary.dark',
-                backgroundColor: alpha(theme.palette.primary.main, 0.12),
-              }}
-            >
-              <LayersRoundedIcon fontSize="small" />
-            </Box>
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700 }}>
-                  {t('presets.availablePresetsTitle')}
-                </Typography>
-                <Chip
-                  label={dictionary.targetLanguage.toUpperCase()}
-                  size="small"
-                  sx={{
-                    height: 20,
-                    fontSize: '0.7rem',
-                    fontWeight: 700,
-                    backgroundColor: alpha(theme.palette.primary.main, 0.1),
-                    color: 'primary.main',
-                  }}
-                />
-                {presets.length > 0 && (
-                  <Chip
-                    label={t('presets.readyBadge', { count: presets.length })}
-                    size="small"
-                    variant="outlined"
-                    sx={{ height: 20, fontSize: '0.7rem', fontWeight: 600 }}
-                  />
-                )}
-              </Box>
-              <Typography variant="body2" color="text.secondary">
-                {t('presets.curatedPacksDesc')}
-              </Typography>
-            </Box>
-          </Box>
-        </Box>
-
-        {presets.length > 0 && (
-          <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
-            <FormControl size="small" sx={{ minWidth: 120 }}>
-              <InputLabel id="dict-filter-level-label">{t('presets.filterByLevel')}</InputLabel>
-              <Select
-                labelId="dict-filter-level-label"
-                value={selectedLevel}
+    <AppCard variant="tinted" padding="normal" data-testid="dictionary-presets-section">
+      <CardHeader
+        icon={<IconBadge icon={<LayersRoundedIcon />} />}
+        title={t('presets.availablePresetsTitle')}
+        badges={
+          <>
+            <AppChip variant="lang" label={dictionary.targetLanguage.toUpperCase()} />
+            {presets.length > 0 && <AppChip variant="count" label={t('presets.readyBadge', { count: presets.length })} />}
+          </>
+        }
+        subtitle={t('presets.curatedPacksDesc')}
+      />
+      <Stack gap="md">
+        {presets.length > 0 && (allLevels.length > 0 || allTags.length > 0) && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} gap="sm">
+            {allLevels.length > 0 && (
+              <AppSelect
+                size="small"
                 label={t('presets.filterByLevel')}
-                onChange={(e) => setSelectedLevel(e.target.value)}
-                sx={{ borderRadius: 1 }}
-              >
-                <MenuItem value="all">{t('presets.allLevels')}</MenuItem>
-                {allLevels.map((lvl) => (
-                  <MenuItem key={lvl} value={lvl}>{lvl}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 120 }}>
-              <InputLabel id="dict-filter-tag-label">{t('presets.filterByTag')}</InputLabel>
-              <Select
-                labelId="dict-filter-tag-label"
-                value={selectedTag}
+                value={selectedLevel}
+                onChange={setSelectedLevel}
+                options={[{ value: 'all', label: t('presets.allLevels') }, ...allLevels.map((level) => ({ value: level, label: level }))]}
+              />
+            )}
+            {allTags.length > 0 && (
+              <AppSelect
+                size="small"
                 label={t('presets.filterByTag')}
-                onChange={(e) => setSelectedTag(e.target.value)}
-                sx={{ borderRadius: 1 }}
-              >
-                <MenuItem value="all">{t('presets.allTags')}</MenuItem>
-                {allTags.map((tag) => (
-                  <MenuItem key={tag} value={tag}>{tag}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
+                value={selectedTag}
+                onChange={setSelectedTag}
+                options={[{ value: 'all', label: t('presets.allTags') }, ...allTags.map((tag) => ({ value: tag, label: tag }))]}
+              />
+            )}
+          </Stack>
         )}
 
-        {/* Notifications */}
         {error && (
-          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setError(null)}>
+          <Notice tone="error" onClose={() => setError(null)}>
             {error}
-          </Alert>
+          </Notice>
         )}
         {successMessage && (
-          <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setSuccessMessage(null)}>
+          <Notice tone="success" onClose={() => setSuccessMessage(null)}>
             {successMessage}
-          </Alert>
+          </Notice>
         )}
 
-        {/* Presets Content */}
         {presets.length === 0 ? (
-          <Box
-            sx={{
-              p: 2.5,
-              borderRadius: 2,
-              border: '1px dashed',
-              borderColor: 'divider',
-              backgroundColor: 'background.paper',
-              textAlign: 'center',
-            }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              {t('presets.noPresetsForDeck', { lang: dictionary.targetLanguage.toUpperCase() })}
-            </Typography>
-          </Box>
+          <EmptyState variant="dashed" description={t('presets.noPresetsForDeck', { lang: dictionary.targetLanguage.toUpperCase() })} />
         ) : (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                md: presets.length > 1 ? 'repeat(2, 1fr)' : '1fr',
-              },
-              gap: 2,
-            }}
-          >
+          <Grid columns={{ xs: 1, md: presets.length > 1 ? 2 : 1 }}>
             {filteredPresets.map((preset) => {
               const presetWords = words(preset.body);
-              const isApplying = applyingId === preset.id;
               const isAlreadyInDictionary =
                 presetWords.length > 0 &&
-                presetWords.every((pw) =>
-                  currentWords.some((cw) => cw.text.toLowerCase() === pw.word.toLowerCase())
-                );
+                presetWords.every((pw) => currentWords.some((cw) => cw.text.toLowerCase() === pw.word.toLowerCase()));
 
               return (
                 <PresetCard
                   key={preset.id}
                   preset={preset}
                   onAddToCurrentDictionary={handleApply}
-                  isAdding={isApplying}
+                  isAdding={applyingId === preset.id}
                   isAlreadyInDictionary={isAlreadyInDictionary}
                 />
               );
             })}
-          </Box>
+          </Grid>
         )}
-      </CardContent>
-
-    </Card>
+      </Stack>
+    </AppCard>
   );
 }
