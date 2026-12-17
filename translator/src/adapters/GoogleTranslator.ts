@@ -1,14 +1,9 @@
 import { z } from 'zod';
-import { env } from '../core/env';
 import type { ITranslator } from '../core/ITranslator';
 import type { LanguageCode } from '../types/language';
 
 export class GoogleTranslator implements ITranslator {
-  private apiKey: string;
-
-  constructor() {
-    this.apiKey = env.GOOGLE_TRANSLATE_API_KEY;
-  }
+  constructor(private readonly apiKey: string) {}
 
   async translate(texts: string[], sourceLang: LanguageCode, targetLang: LanguageCode): Promise<string[]> {
     if (texts.length === 0) {

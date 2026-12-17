@@ -27,7 +27,7 @@ describe('PexelsImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter();
+    const adapter = new PexelsImageAdapter('test_pexels_api_key');
     const result = await adapter.generate([['forest', 'trees']]);
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -40,7 +40,7 @@ describe('PexelsImageAdapter', () => {
       json: async () => ({ photos: [] }),
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter();
+    const adapter = new PexelsImageAdapter('test_pexels_api_key');
     const result = await adapter.generate([['randomunknownxyz']]);
 
     expect(result).toEqual([[]]);
@@ -50,7 +50,7 @@ describe('PexelsImageAdapter', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    const adapter = new PexelsImageAdapter();
+    const adapter = new PexelsImageAdapter('test_pexels_api_key');
     const result = await adapter.generate([['   ', '']]);
 
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -64,7 +64,7 @@ describe('PexelsImageAdapter', () => {
       text: async () => 'Forbidden',
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter();
+    const adapter = new PexelsImageAdapter('test_pexels_api_key');
     await expect(adapter.generate([['ocean']])).rejects.toThrow('Pexels API error (403)');
   });
 });

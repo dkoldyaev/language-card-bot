@@ -8,7 +8,7 @@
     "cli": "tsx src/scripts/test-translator.ts",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "test": "npm run test:ts && PORT=3001 APP_TYPE=mock GOOGLE_TRANSLATE_API_KEY=test_google_translate_api_key LARA_ACCESS_KEY_ID=test_lara_access_key_id LARA_ACCESS_KEY_SECRET=test_lara_access_key_secret LLM_SERVICE_URL=http://localhost:3003/api/v1/generate MOCK_TIMEOUT=0 LLM_PROVIDER=mock LLM_MODEL=mock CACHE_URL=redis://localhost:6380/1 vitest run",
+    "test": "npm run test:ts && PORT=3001 APP_TYPE=mock LLM_SERVICE_URL=http://localhost:3003/api/v1/generate MOCK_TIMEOUT=0 LLM_PROVIDER=mock LLM_MODEL=mock CACHE_URL=redis://localhost:6380/1 vitest run",
     "test:cli": "tsx src/scripts/test-translator.ts",
     "test:ts": "tsc --noEmit"
   },

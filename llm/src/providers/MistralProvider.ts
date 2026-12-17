@@ -1,7 +1,6 @@
 import { Mistral } from '@mistralai/mistralai';
 import type { ResponseFormat } from '@mistralai/mistralai/models/components';
 import { z } from 'zod';
-import { env } from '../core/env';
 import {
   type BatchRequestInput,
   type BatchRequestResult,
@@ -61,8 +60,7 @@ const BatchOutputSchema = z.object({
 export class MistralProvider implements ILLMProvider {
   private client: Mistral;
 
-  constructor() {
-    const apiKey = env.MISTRAL_API_KEY;
+  constructor(apiKey: string) {
     this.client = new Mistral({ apiKey });
   }
 

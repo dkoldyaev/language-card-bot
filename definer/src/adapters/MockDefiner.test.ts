@@ -3,7 +3,7 @@ import { MockDefiner } from './MockDefiner';
 
 describe('MockDefiner', () => {
   it('should return mocked definitions with tags, part of speech, and levels', async () => {
-    const definer = new MockDefiner();
+    const definer = new MockDefiner(0);
     const result = await definer.define('hello', 'en');
     
     expect(result).toHaveLength(2);
@@ -21,13 +21,13 @@ describe('MockDefiner', () => {
   });
 
   it('knows no meaning for a word starting with the unknown prefix', async () => {
-    const result = await new MockDefiner().defineBatch(['nodefxyz', 'hello'], 'en');
+    const result = await new MockDefiner(0).defineBatch(['nodefxyz', 'hello'], 'en');
 
     expect(result[0]).toEqual([]);
     expect(result[1]).toHaveLength(2);
   });
 
   it('fails for a word starting with the failing prefix', async () => {
-    await expect(new MockDefiner().define('faildefxyz', 'en')).rejects.toThrow('Mock definer failure');
+    await expect(new MockDefiner(0).define('faildefxyz', 'en')).rejects.toThrow('Mock definer failure');
   });
 });

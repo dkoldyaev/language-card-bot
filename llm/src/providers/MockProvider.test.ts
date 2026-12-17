@@ -13,7 +13,7 @@ function arr(items: unknown, extra: Record<string, unknown> = {}): JsonSchema {
 
 /** Generates with the mock and checks the answer against the schema, as the LLM service route does. */
 async function generate(prompt: string, jsonSchema: JsonSchema): Promise<unknown> {
-  const result = await new MockProvider().generate({ prompt, model: 'test-model', jsonSchema, serviceTier: 'standard' });
+  const result = await new MockProvider(0).generate({ prompt, model: 'test-model', jsonSchema, serviceTier: 'standard' });
   assertMatchesSchema('mock', 'test-model', jsonSchema, result);
   return result;
 }

@@ -6,7 +6,6 @@ import {
   JobState,
   ServiceTier,
 } from '@google/genai';
-import { env } from '../core/env';
 import {
   type BatchRequestInput,
   type BatchStatus,
@@ -33,18 +32,23 @@ function promptWithSchema(prompt: string, jsonSchema: JsonSchema): string {
   return `${prompt}\n\nYou must return the result strictly as valid JSON conforming to the following JSON Schema:\n${JSON.stringify(jsonSchema, null, 2)}`;
 }
 
+export interface GeminiConfig {
+  apiKey: string;
+  requestTimeoutMs: number;
+  retryAttempts: number;
+}
+
 export class GeminiProvider implements ILLMProvider {
   private ai: GoogleGenAI;
 
-  constructor() {
-    const apiKey = env.GEMINI_API_KEY;
+  constructor(config: GeminiConfig) {
     this.ai = new GoogleGenAI({
-      apiKey,
+      apiKey: config.apiKey,
       httpOptions: {
         // Flex requests may wait in a queue for minutes
-        timeout: env.GEMINI_REQUEST_TIMEOUT_MS,
+        timeout: config.requestTimeoutMs,
         // Flex has no server-side fallback: 429/503 when capacity is short must be retried by the client
-        retryOptions: { attempts: env.GEMINI_RETRY_ATTEMPTS },
+        retryOptions: { attempts: config.retryAttempts },
       },
     });
   }

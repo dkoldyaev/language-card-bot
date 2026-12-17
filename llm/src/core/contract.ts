@@ -46,4 +46,4 @@ export const ModelInfoQuerySchema = z.strictObject({
 });
 
 /** Error body of every failed request: `error` is a stable code, `message` explains it. */
-export type ErrorCode = 'INVALID_REQUEST' | 'OUTPUT_TRUNCATED' | 'INVALID_OUTPUT' | 'INTERNAL';
+export type ErrorCode = 'INVALID_REQUEST' | 'NOT_CONFIGURED' | 'OUTPUT_TRUNCATED' | 'INVALID_OUTPUT' | 'INTERNAL';

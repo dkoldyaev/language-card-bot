@@ -17,7 +17,11 @@ const envSchema = z.object({
   BASE_DOMAIN: z.string().min(1),
   REDIS_URL: z.string().min(1),
   CORS_ORIGIN: z.string().min(1),
-  GOOGLE_CLIENT_ID: z.string().min(1),
+  // Google sign-in; may be left empty only while test auth is on (compose passes it as `${GOOGLE_CLIENT_ID:-}`)
+  GOOGLE_CLIENT_ID: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? null : value)),
   ENABLE_TEST_AUTH: z.enum(['true', 'false']),
   ENABLE_DB_LOGGING: z.enum(['true', 'false']),
   ANONYMOUS_SESSIONS_PER_IP_HOURLY: z.string().regex(/^\d+$/),
@@ -37,7 +41,14 @@ const envSchema = z.object({
   SUPPORTED_LANGUAGES: z.string().min(1),
 });
 
-const parsedEnv = envSchema.safeParse(process.env);
+const parsedEnv = envSchema
+  .superRefine((data, ctx) => {
+    // Without test auth, Google is the only way to sign in
+    if (data.ENABLE_TEST_AUTH === 'false' && data.GOOGLE_CLIENT_ID === null) {
+      ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_ID'], message: 'required when ENABLE_TEST_AUTH=false' });
+    }
+  })
+  .safeParse(process.env);
 
 if (!parsedEnv.success) {
   console.error('❌ Invalid environment variables in Base service:');

@@ -32,7 +32,7 @@ describe('WikimediaImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new WikimediaImageAdapter();
+    const adapter = new WikimediaImageAdapter('test_wikimedia_user_agent');
     const result = await adapter.generate([['cat', 'snow']]);
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -75,7 +75,7 @@ describe('WikimediaImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new WikimediaImageAdapter();
+    const adapter = new WikimediaImageAdapter('test_wikimedia_user_agent');
     const result = await adapter.generate([['pronunciation', 'sound']]);
 
     expect(result).toEqual([['https://thumb.wikimedia.org/wikipedia/commons/thumb/image.jpg']]);
@@ -100,7 +100,7 @@ describe('WikimediaImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new WikimediaImageAdapter();
+    const adapter = new WikimediaImageAdapter('test_wikimedia_user_agent');
     const result = await adapter.generate([['pronunciation']]);
 
     expect(result).toEqual([[]]);
@@ -112,7 +112,7 @@ describe('WikimediaImageAdapter', () => {
       json: async () => ({ query: { pages: {} } }),
     } as unknown as Response);
 
-    const adapter = new WikimediaImageAdapter();
+    const adapter = new WikimediaImageAdapter('test_wikimedia_user_agent');
     const result = await adapter.generate([['qwertyunknown']]);
 
     expect(result).toEqual([
@@ -124,7 +124,7 @@ describe('WikimediaImageAdapter', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    const adapter = new WikimediaImageAdapter();
+    const adapter = new WikimediaImageAdapter('test_wikimedia_user_agent');
     const result = await adapter.generate([['   ']]);
 
     expect(fetchSpy).not.toHaveBeenCalled();

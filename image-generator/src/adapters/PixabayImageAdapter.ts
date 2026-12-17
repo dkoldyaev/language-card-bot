@@ -1,4 +1,3 @@
-import { env } from '../core/env';
 import type { IImageGenerator } from '../core/IImageGenerator';
 
 interface PixabayHit {
@@ -15,11 +14,7 @@ interface PixabaySearchResponse {
 }
 
 export class PixabayImageAdapter implements IImageGenerator {
-  private readonly apiKey: string;
-
-  constructor() {
-    this.apiKey = env.PIXABAY_API_KEY;
-  }
+  constructor(private readonly apiKey: string) {}
 
   async generate(keywordGroups: string[][]): Promise<string[][]> {
     return Promise.all(keywordGroups.map((keywords) => this.fetchSingle(keywords)));

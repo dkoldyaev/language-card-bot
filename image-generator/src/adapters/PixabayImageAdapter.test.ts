@@ -25,7 +25,7 @@ describe('PixabayImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new PixabayImageAdapter();
+    const adapter = new PixabayImageAdapter('test_pixabay_api_key');
     const result = await adapter.generate([['mountain', 'snow']]);
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -38,7 +38,7 @@ describe('PixabayImageAdapter', () => {
       json: async () => ({ hits: [] }),
     } as unknown as Response);
 
-    const adapter = new PixabayImageAdapter();
+    const adapter = new PixabayImageAdapter('test_pixabay_api_key');
     const result = await adapter.generate([['nonexistentquery']]);
 
     expect(result).toEqual([[]]);
@@ -48,7 +48,7 @@ describe('PixabayImageAdapter', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    const adapter = new PixabayImageAdapter();
+    const adapter = new PixabayImageAdapter('test_pixabay_api_key');
     const result = await adapter.generate([['  ']]);
 
     expect(fetchSpy).not.toHaveBeenCalled();

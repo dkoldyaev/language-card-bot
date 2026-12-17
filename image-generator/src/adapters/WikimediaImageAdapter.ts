@@ -1,4 +1,3 @@
-import { env } from '../core/env';
 import type { IImageGenerator } from '../core/IImageGenerator';
 
 interface WikimediaImageInfo {
@@ -25,11 +24,7 @@ interface WikimediaResponse {
 }
 
 export class WikimediaImageAdapter implements IImageGenerator {
-  private readonly userAgent: string;
-
-  constructor() {
-    this.userAgent = env.WIKIMEDIA_USER_AGENT;
-  }
+  constructor(private readonly userAgent: string) {}
 
   async generate(keywordGroups: string[][]): Promise<string[][]> {
     return Promise.all(keywordGroups.map((keywords) => this.fetchSingle(keywords)));

@@ -1,4 +1,3 @@
-import { env } from '../core/env';
 import type { IImageGenerator } from '../core/IImageGenerator';
 
 interface PexelsPhoto {
@@ -23,11 +22,7 @@ interface PexelsSearchResponse {
 }
 
 export class PexelsImageAdapter implements IImageGenerator {
-  private readonly apiKey: string;
-
-  constructor() {
-    this.apiKey = env.PEXELS_API_KEY;
-  }
+  constructor(private readonly apiKey: string) {}
 
   async generate(keywordGroups: string[][]): Promise<string[][]> {
     return Promise.all(keywordGroups.map((keywords) => this.fetchSingle(keywords)));

@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import type { ErrorCode } from './core/contract';
-import { env } from './core/env';
+import { env, NotConfiguredError } from './core/env';
 import { InvalidOutputError, OutputTruncatedError } from './core/ILLMProvider';
 import { batchesRouter } from './routes/batches';
 import { generateRouter } from './routes/generate';
@@ -23,6 +23,10 @@ app.get('/health', (_req, res) => {
 // Global error handler
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const send = (status: number, error: ErrorCode, message: string) => res.status(status).json({ error, message });
+  if (err instanceof NotConfiguredError) {
+    send(400, 'NOT_CONFIGURED', err.message);
+    return;
+  }
   if (err instanceof OutputTruncatedError) {
     send(422, 'OUTPUT_TRUNCATED', err.message);
     return;

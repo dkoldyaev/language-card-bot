@@ -8,7 +8,7 @@
     "cli": "tsx src/scripts/test-llm.ts",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "test": "npm run test:ts && PORT=3003 MISTRAL_API_KEY=test_mistral_api_key GEMINI_API_KEY=test_gemini_api_key MOCK_TIMEOUT=0 CACHE_URL=redis://localhost:6380/3 GEMINI_REQUEST_TIMEOUT_MS=900000 GEMINI_RETRY_ATTEMPTS=5 vitest run",
+    "test": "npm run test:ts && PORT=3003 ENABLED_PROVIDERS=mock MOCK_TIMEOUT=0 CACHE_URL=redis://localhost:6380/3 vitest run",
     "test:cli": "tsx src/scripts/test-llm.ts",
     "test:ts": "tsc --noEmit"
   },

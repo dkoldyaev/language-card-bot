@@ -1,4 +1,3 @@
-import { env } from '../core/env';
 import type { IImageGenerator } from '../core/IImageGenerator';
 
 interface UnsplashPhoto {
@@ -18,11 +17,7 @@ interface UnsplashSearchResponse {
 }
 
 export class UnsplashImageAdapter implements IImageGenerator {
-  private readonly accessKey: string;
-
-  constructor() {
-    this.accessKey = env.UNSPLASH_ACCESS_KEY;
-  }
+  constructor(private readonly accessKey: string) {}
 
   async generate(keywordGroups: string[][]): Promise<string[][]> {
     return Promise.all(keywordGroups.map((keywords) => this.fetchSingle(keywords)));

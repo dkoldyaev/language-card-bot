@@ -6,11 +6,8 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 import { z } from 'zod';
-import { GoogleTranslator } from '../adapters/GoogleTranslator';
-import { LaratranslateTranslator } from '../adapters/LaratranslateTranslator';
 import { LLMAdapter } from '../adapters/LLMAdapter';
-import { MockTranslator } from '../adapters/MockTranslator';
-import { env } from '../core/env';
+import { configured, env } from '../core/env';
 import type { ITranslator, TranslatorAppType } from '../core/ITranslator';
 import { TranslatorFactory } from '../core/TranslatorFactory';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
@@ -201,21 +198,15 @@ async function runHttpTest(args: ParsedArgs): Promise<string[]> {
 async function runDirectTest(args: ParsedArgs): Promise<string[]> {
   let translator: ITranslator;
 
-  if (args.app === 'mock') {
-    translator = new MockTranslator();
-  } else if (args.app === 'googletranslate') {
-    translator = new GoogleTranslator();
-  } else if (args.app === 'laratranslate') {
-    translator = new LaratranslateTranslator();
-  } else if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
+  if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
+    // CLI flags replace the env values one by one; whatever is not given must be configured in env
     const provider = args.provider !== undefined
       ? args.provider
       : args.app === 'llm'
-      ? env.LLM_PROVIDER
+      ? configured('LLM_PROVIDER', args.app)
       : args.app;
-
-    const model = args.model !== undefined ? args.model : env.LLM_MODEL;
-    const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : env.LLM_SERVICE_URL;
+    const model = args.model !== undefined ? args.model : configured('LLM_MODEL', args.app);
+    const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : configured('LLM_SERVICE_URL', args.app);
 
     translator = new LLMAdapter({
       provider,

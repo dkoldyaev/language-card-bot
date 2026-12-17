@@ -72,6 +72,7 @@ describe('AuthPage with test-username provider', () => {
 describe('AuthPage with google provider', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_AUTH_PROVIDER', 'google');
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-google-client-id');
     useStore.setState({ token: null, profile: null });
     vi.restoreAllMocks();
   });

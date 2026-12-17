@@ -16,7 +16,6 @@ vi.mock('@mistralai/mistralai', () => ({
   }),
 }));
 
-vi.mock('../core/env', () => ({ env: { MISTRAL_API_KEY: 'test-key' } }));
 
 import { MistralProvider } from './MistralProvider';
 
@@ -42,7 +41,7 @@ describe('MistralProvider batch', () => {
       choices: [{ finishReason: 'stop', message: { content: '{"words":["apple"]}' } }],
     });
 
-    const result = await new MistralProvider().generate({
+    const result = await new MistralProvider('test-key').generate({
       prompt: 'List words',
       model: 'mistral-small-latest',
       jsonSchema: WORDS_SCHEMA,
@@ -68,7 +67,7 @@ describe('MistralProvider batch', () => {
   it('submits inline chat completion requests with strict json_schema', async () => {
     jobsCreate.mockResolvedValue({ id: 'job-1' });
 
-    const id = await new MistralProvider().createBatch('mistral-small-latest', [
+    const id = await new MistralProvider('test-key').createBatch('mistral-small-latest', [
       { prompt: 'first prompt', jsonSchema: WORDS_SCHEMA },
       { prompt: 'second prompt', jsonSchema: WORDS_SCHEMA },
     ]);
@@ -110,7 +109,7 @@ describe('MistralProvider batch', () => {
       ],
     });
 
-    const status = await new MistralProvider().getBatch('job-1|mistral-small-latest');
+    const status = await new MistralProvider('test-key').getBatch('job-1|mistral-small-latest');
 
     expect(jobsGet).toHaveBeenCalledWith({ jobId: 'job-1', inline: true });
     expect(status).toMatchObject({
@@ -121,10 +120,10 @@ describe('MistralProvider batch', () => {
 
   it('reports running and failed jobs', async () => {
     jobsGet.mockResolvedValueOnce({ status: 'RUNNING', errors: [] });
-    await expect(new MistralProvider().getBatch('job-1|m')).resolves.toEqual({ state: 'running' });
+    await expect(new MistralProvider('test-key').getBatch('job-1|m')).resolves.toEqual({ state: 'running' });
 
     jobsGet.mockResolvedValueOnce({ status: 'TIMEOUT_EXCEEDED', errors: [{ message: 'too slow' }] });
-    await expect(new MistralProvider().getBatch('job-1|m')).resolves.toMatchObject({
+    await expect(new MistralProvider('test-key').getBatch('job-1|m')).resolves.toMatchObject({
       state: 'failed',
       error: expect.stringContaining('too slow'),
     });

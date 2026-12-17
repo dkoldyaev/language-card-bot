@@ -27,7 +27,7 @@ describe('UnsplashImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new UnsplashImageAdapter();
+    const adapter = new UnsplashImageAdapter('test_unsplash_access_key');
     const result = await adapter.generate([['car part', 'air', 'filter']]);
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -40,7 +40,7 @@ describe('UnsplashImageAdapter', () => {
       json: async () => ({ results: [] }),
     } as unknown as Response);
 
-    const adapter = new UnsplashImageAdapter();
+    const adapter = new UnsplashImageAdapter('test_unsplash_access_key');
     const result = await adapter.generate([['nonexistentkeyword123']]);
 
     expect(result).toEqual([[]]);
@@ -50,7 +50,7 @@ describe('UnsplashImageAdapter', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    const adapter = new UnsplashImageAdapter();
+    const adapter = new UnsplashImageAdapter('test_unsplash_access_key');
     const result = await adapter.generate([['   ']]);
 
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -64,7 +64,7 @@ describe('UnsplashImageAdapter', () => {
       text: async () => 'Unauthorized',
     } as unknown as Response);
 
-    const adapter = new UnsplashImageAdapter();
+    const adapter = new UnsplashImageAdapter('test_unsplash_access_key');
     await expect(adapter.generate([['cat']])).rejects.toThrow('Unsplash API error (401)');
   });
 });

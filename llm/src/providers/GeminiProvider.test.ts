@@ -18,9 +18,7 @@ vi.mock('@google/genai', async (importOriginal) => {
   };
 });
 
-vi.mock('../core/env', () => ({
-  env: { GEMINI_API_KEY: 'test-key', GEMINI_REQUEST_TIMEOUT_MS: 900000, GEMINI_RETRY_ATTEMPTS: 5 },
-}));
+const GEMINI_CONFIG = { apiKey: 'test-key', requestTimeoutMs: 900000, retryAttempts: 5 };
 
 import { InvalidOutputError, OutputTruncatedError } from '../core/ILLMProvider';
 import { GeminiProvider } from './GeminiProvider';
@@ -40,7 +38,7 @@ describe('GeminiProvider', () => {
   it('sends the flex service tier, strict responseJsonSchema, and the exact model, and parses JSON', async () => {
     generateContent.mockResolvedValue({ candidates: [{ finishReason: 'STOP' }], text: '{"words":["apple"]}' });
 
-    const result = await new GeminiProvider().generate({
+    const result = await new GeminiProvider(GEMINI_CONFIG).generate({
       prompt: 'Words',
       model: 'gemini-3.1-flash-lite',
       jsonSchema: WORDS_SCHEMA,
@@ -63,7 +61,7 @@ describe('GeminiProvider', () => {
   it('uses the standard tier when it is asked for', async () => {
     generateContent.mockResolvedValue({ candidates: [{ finishReason: 'STOP' }], text: '{"words":[]}' });
 
-    await new GeminiProvider().generate({ prompt: 'p', model: 'm', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' });
+    await new GeminiProvider(GEMINI_CONFIG).generate({ prompt: 'p', model: 'm', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' });
 
     expect(generateContent.mock.calls[0][0].config.serviceTier).toBe('standard');
   });
@@ -72,14 +70,14 @@ describe('GeminiProvider', () => {
     generateContent.mockResolvedValue({ candidates: [{ finishReason: 'MAX_TOKENS' }], text: '{"words":["app' });
 
     await expect(
-      new GeminiProvider().generate({ prompt: 'p', model: 'gemini-3.1-flash-lite', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' })
+      new GeminiProvider(GEMINI_CONFIG).generate({ prompt: 'p', model: 'gemini-3.1-flash-lite', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' })
     ).rejects.toBeInstanceOf(OutputTruncatedError);
   });
 
   it('reports the output token limit of the model', async () => {
     getModel.mockResolvedValue({ outputTokenLimit: 65536 });
 
-    await expect(new GeminiProvider().getModelInfo('gemini-3.1-flash-lite')).resolves.toEqual({ outputTokenLimit: 65536 });
+    await expect(new GeminiProvider(GEMINI_CONFIG).getModelInfo('gemini-3.1-flash-lite')).resolves.toEqual({ outputTokenLimit: 65536 });
     expect(getModel).toHaveBeenCalledWith({ model: 'gemini-3.1-flash-lite' });
   });
 
@@ -87,13 +85,13 @@ describe('GeminiProvider', () => {
     generateContent.mockResolvedValue({ candidates: [{ finishReason: 'STOP' }], text: '```json\n{"words":[]}\n```' });
 
     await expect(
-      new GeminiProvider().generate({ prompt: 'p', model: 'm', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' })
+      new GeminiProvider(GEMINI_CONFIG).generate({ prompt: 'p', model: 'm', jsonSchema: WORDS_SCHEMA, serviceTier: 'standard' })
     ).rejects.toBeInstanceOf(InvalidOutputError);
   });
 
   it('submits a batch with strict responseJsonSchema and reads results in request order', async () => {
     createBatch.mockResolvedValue({ name: 'batches/123' });
-    const provider = new GeminiProvider();
+    const provider = new GeminiProvider(GEMINI_CONFIG);
     const schema = {
       type: 'object',
       properties: { n: { type: 'number' } },
@@ -137,6 +135,6 @@ describe('GeminiProvider', () => {
 
   it('reports a failed batch', async () => {
     getBatch.mockResolvedValue({ state: 'JOB_STATE_EXPIRED' });
-    await expect(new GeminiProvider().getBatch('batches/1|m')).resolves.toMatchObject({ state: 'failed' });
+    await expect(new GeminiProvider(GEMINI_CONFIG).getBatch('batches/1|m')).resolves.toMatchObject({ state: 'failed' });
   });
 });

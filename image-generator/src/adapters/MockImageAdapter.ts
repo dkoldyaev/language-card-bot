@@ -1,13 +1,14 @@
-import { env } from '../core/env';
 import type { IImageGenerator } from '../core/IImageGenerator';
 
 const DEFAULT_WIDTH = '640';
 const DEFAULT_HEIGHT = '480';
 
 export class MockImageAdapter implements IImageGenerator {
+  constructor(private readonly delayMs: number) {}
+
   async generate(keywordGroups: string[][]): Promise<string[][]> {
-    if (env.MOCK_TIMEOUT > 0) {
-      await new Promise((resolve) => setTimeout(resolve, env.MOCK_TIMEOUT));
+    if (this.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     }
 
     return keywordGroups.map((keywords) => {

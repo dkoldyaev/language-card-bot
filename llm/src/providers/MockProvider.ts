@@ -1,4 +1,3 @@
-import { env } from '../core/env';
 import type {
   BatchRequestInput,
   BatchRequestResult,
@@ -216,8 +215,8 @@ export function resetMockBatches(): void {
 export class MockProvider implements ILLMProvider {
   private timeout: number;
 
-  constructor() {
-    this.timeout = env.MOCK_TIMEOUT;
+  constructor(timeoutMs: number) {
+    this.timeout = timeoutMs;
   }
 
   async getModelInfo(_model: string): Promise<ModelInfo> {

@@ -6,12 +6,10 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 import { z } from 'zod';
-import { FreeDictionaryDefiner } from '../adapters/FreeDictionaryDefiner';
 import { LLMAdapter } from '../adapters/LLMAdapter';
-import { MockDefiner } from '../adapters/MockDefiner';
 import { DefinitionItemSchema } from '../core/contract';
-import { DefinerFactory, freeDictionaryOptions } from '../core/DefinerFactory';
-import { env } from '../core/env';
+import { DefinerFactory } from '../core/DefinerFactory';
+import { configured, env } from '../core/env';
 import type { DefinerAppType, DefinitionItem, IDefiner } from '../core/IDefiner';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
 
@@ -185,19 +183,15 @@ async function runHttpTest(args: ParsedArgs): Promise<DefinitionItem[]> {
 async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
   let definer: IDefiner;
 
-  if (args.app === 'mock') {
-    definer = new MockDefiner();
-  } else if (args.app === 'freedictionary') {
-    definer = new FreeDictionaryDefiner(freeDictionaryOptions(null));
-  } else if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
+  if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
     const provider = args.provider !== undefined
       ? args.provider
       : args.app === 'llm'
-      ? env.LLM_PROVIDER
+      ? configured('LLM_PROVIDER', args.app)
       : args.app;
 
-    const model = args.model !== undefined ? args.model : env.LLM_MODEL;
-    const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : env.LLM_SERVICE_URL;
+    const model = args.model !== undefined ? args.model : configured('LLM_MODEL', args.app);
+    const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : configured('LLM_SERVICE_URL', args.app);
 
     definer = new LLMAdapter({
       provider,

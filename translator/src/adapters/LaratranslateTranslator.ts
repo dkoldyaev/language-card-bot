@@ -1,16 +1,12 @@
 import { Credentials, Translator } from '@translated/lara';
 import { z } from 'zod';
-import { env } from '../core/env';
 import type { ITranslator } from '../core/ITranslator';
 import type { LanguageCode } from '../types/language';
 
 export class LaratranslateTranslator implements ITranslator {
   private lara: Translator;
 
-  constructor() {
-    const accessKeyId = env.LARA_ACCESS_KEY_ID;
-    const accessKeySecret = env.LARA_ACCESS_KEY_SECRET;
-
+  constructor(accessKeyId: string, accessKeySecret: string) {
     const credentials = new Credentials(accessKeyId, accessKeySecret);
     this.lara = new Translator(credentials);
   }

@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoogleTranslator } from './GoogleTranslator';
 
-vi.mock('../core/env', () => ({
-  env: {
-    GOOGLE_TRANSLATE_API_KEY: 'test-api-key',
-  }
-}));
-
 describe('GoogleTranslator', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
@@ -34,7 +28,7 @@ describe('GoogleTranslator', () => {
     };
     vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
 
-    const translator = new GoogleTranslator();
+    const translator = new GoogleTranslator('test-api-key');
     const result = await translator.translate(['Hello', 'World'], 'en', 'ru');
 
     expect(result).toEqual(['Привет', 'Мир']);
@@ -46,7 +40,7 @@ describe('GoogleTranslator', () => {
   });
 
   it('should return empty array when empty array is provided', async () => {
-    const translator = new GoogleTranslator();
+    const translator = new GoogleTranslator('test-api-key');
     const result = await translator.translate([], 'en', 'ru');
 
     expect(result).toEqual([]);
@@ -61,7 +55,7 @@ describe('GoogleTranslator', () => {
     };
     vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
 
-    const translator = new GoogleTranslator();
+    const translator = new GoogleTranslator('test-api-key');
     
     await expect(translator.translate(['Hello'], 'en', 'ru')).rejects.toThrow(
       'Google Translate API error: 400 Bad Request Data'

@@ -25,7 +25,7 @@ const router = Router();
 const JWT_SECRET = env.JWT_SECRET;
 const MERCURE_JWT_SECRET = env.MERCURE_JWT_KEY;
 
-const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client();
 
 function createMercureToken(identifier: string | number) {
   const topic = `${env.BASE_DOMAIN}/v1/users/${identifier}`;
@@ -260,12 +260,17 @@ router.post('/login', optionalAuthMiddleware, validateRequest(UsernameAuthReques
 // ==========================================
 
 router.post('/google', optionalAuthMiddleware, validateRequest(GoogleAuthRequestSchema), async (req: Request<unknown, unknown, GoogleAuthRequest>, res: Response<AuthResponse | { error: string }>) => {
+  const googleClientId = env.GOOGLE_CLIENT_ID;
+  if (googleClientId === null) {
+    return res.status(400).json({ error: 'Google sign-in is not configured on this server: GOOGLE_CLIENT_ID is not set' });
+  }
+
   const { credential } = req.body;
 
   try {
     const ticket = await googleClient.verifyIdToken({
       idToken: credential,
-      audience: env.GOOGLE_CLIENT_ID,
+      audience: googleClientId,
     });
     
     const payload = ticket.getPayload();

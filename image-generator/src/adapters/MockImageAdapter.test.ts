@@ -3,7 +3,7 @@ import { MockImageAdapter } from './MockImageAdapter';
 
 describe('MockImageAdapter', () => {
   it('generates mock URLs with encoded keywords', async () => {
-    const adapter = new MockImageAdapter();
+    const adapter = new MockImageAdapter(0);
     const result = await adapter.generate([
       ['car part', 'air', 'filter'],
       ['cat', 'pet'],
@@ -21,7 +21,7 @@ describe('MockImageAdapter', () => {
   });
 
   it('returns empty string for empty keywords group without fallback', async () => {
-    const adapter = new MockImageAdapter();
+    const adapter = new MockImageAdapter(0);
     const result = await adapter.generate([[]]);
 
     expect(result).toEqual([[]]);

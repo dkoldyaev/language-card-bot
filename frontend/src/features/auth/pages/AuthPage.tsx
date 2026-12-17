@@ -40,22 +40,12 @@ interface AuthData {
   user: AuthUserData;
 }
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-if (!GOOGLE_CLIENT_ID) {
-  throw new Error('VITE_GOOGLE_CLIENT_ID is required');
-}
-
-function AuthContent() {
+function AuthContent({ isTestAuth }: { isTestAuth: boolean }) {
   const { t, locale } = useTranslation();
   const location = useLocation();
   const previousPathname = useRef(location.pathname);
   const navigate = useNavigate();
 
-  const authProvider = import.meta.env.VITE_AUTH_PROVIDER;
-  if (authProvider !== 'google' && authProvider !== 'test-username') {
-    throw new Error(`VITE_AUTH_PROVIDER must be "google" or "test-username", got "${authProvider}"`);
-  }
-  const isTestAuth = authProvider === 'test-username';
   const isRegisterRoute = location.pathname.endsWith('/register');
 
   const [username, setUsername] = useState('');
@@ -364,9 +354,21 @@ function AuthContent() {
 }
 
 export default function Auth() {
+  const authProvider = import.meta.env.VITE_AUTH_PROVIDER;
+  if (authProvider === 'test-username') {
+    return <AuthContent isTestAuth />;
+  }
+  if (authProvider !== 'google') {
+    throw new Error(`VITE_AUTH_PROVIDER must be "google" or "test-username", got "${authProvider}"`);
+  }
+  // Only Google sign-in needs a client id
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  if (!googleClientId) {
+    throw new Error('VITE_GOOGLE_CLIENT_ID is required when VITE_AUTH_PROVIDER=google');
+  }
   return (
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-      <AuthContent />
+    <GoogleOAuthProvider clientId={googleClientId}>
+      <AuthContent isTestAuth={false} />
     </GoogleOAuthProvider>
   );
 }
