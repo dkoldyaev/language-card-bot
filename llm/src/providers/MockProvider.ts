@@ -101,19 +101,28 @@ function mockDictionary(schema: unknown, prompt: string, batchExcluded: Set<stri
   };
 }
 
-/** Definer: definitions of the words listed as `[1] "word"` lines. */
-function mockDefinitions(prompt: string, model: string): unknown {
-  const words = [...prompt.matchAll(/^\[(\d+)\] "(.*)"$/gm)].map((m) => ({ index: parseInt(m[1], 10), word: m[2] }));
+/** Definer draft: two senses of the word. */
+function mockSenses(): unknown {
   return {
-    words: words.map(({ index, word }) => ({
-      index,
-      word,
-      definitions: [1, 2].map((n) => ({
-        text: `[Mock LLM: ${model}] Definition ${n}`,
-        partOfSpeech: 'noun',
-        tags: [],
-        levels: ['A1'],
-      })),
+    senses: [1, 2].map((n) => ({ partOfSpeech: 'noun', meaning: `Mock sense ${n}`, example: `Mock example ${n}.` })),
+  };
+}
+
+/** Definer grouping: draft senses with the same number (`A1`, `B1`, ...) are one meaning, as drafts that agree. */
+function mockMeanings(prompt: string, model: string): unknown {
+  const byNumber = new Map<string, string[]>();
+  for (const match of prompt.matchAll(/^([A-Z])(\d+) \(/gm)) {
+    const members = byNumber.get(match[2]);
+    if (members) members.push(`${match[1]}${match[2]}`);
+    else byNumber.set(match[2], [`${match[1]}${match[2]}`]);
+  }
+  return {
+    meanings: [...byNumber.entries()].map(([number, members]) => ({
+      members,
+      partOfSpeech: 'noun',
+      text: `[Mock LLM: ${model}] Definition ${number}`,
+      tags: [],
+      levels: ['A1'],
     })),
   };
 }
@@ -291,13 +300,15 @@ export class MockProvider implements ILLMProvider {
         switch (shapeOf(item)) {
           case 'definitions,word':
             return mockDictionary(jsonSchema, prompt, batchExcluded);
-          case 'definitions,index,word':
-            return mockDefinitions(prompt, model);
           case 'definitionsByIndex,wordIndex':
             return mockDefinitionLevels(prompt);
         }
         break;
       }
+      case 'senses':
+        return mockSenses();
+      case 'meanings':
+        return mockMeanings(prompt, model);
       case 'results':
         return mockFilteredDefinitions(prompt, model);
       case 'translations':

@@ -8,6 +8,13 @@ const router = Router();
 
 const CachedDefinitionsSchema = z.array(DefinitionItemSchema);
 
+/**
+ * Part of every cache key. Raise it when definers start answering differently, so words are
+ * defined again instead of keeping the old answers for a year.
+ * v2: the LLM definer checks senses by agreement of independent drafts and a review.
+ */
+const CACHE_VERSION = 'v2';
+
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const parseResult = DefineRequestSchema.safeParse(req.body);
@@ -18,7 +25,9 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
 
     const { language, texts, definerApp, llm } = parseResult.data;
     // Definitions made by a caller-chosen LLM are cached apart from the env LLM's ones
-    const cachePrefix = llm ? `definer:${definerApp}:${llm.provider}:${llm.model}` : `definer:${definerApp}`;
+    const cachePrefix = llm
+      ? `definer:${CACHE_VERSION}:${definerApp}:${llm.provider}:${llm.model}`
+      : `definer:${CACHE_VERSION}:${definerApp}`;
     const cacheKeys = texts.map((text) => `${cachePrefix}:${language}:${text}`);
     const cached = await redisClient.mget(cacheKeys);
 

@@ -26,24 +26,19 @@ describe('MockProvider', () => {
     expect(result.words).toEqual(['apple', 'banana', 'orange']);
   });
 
-  it('returns definitions of every listed word for the definer schema', async () => {
+  it('returns two senses for a definer draft', async () => {
+    const schema = obj({ senses: arr(obj({ partOfSpeech: str, meaning: str, example: str })) });
+    const result = (await generate('List the senses of the English word "cat".', schema)) as { senses: unknown[] };
+    expect(result.senses).toHaveLength(2);
+  });
+
+  it('groups definer draft senses with the same number into one meaning', async () => {
     const schema = obj({
-      words: arr(
-        obj({
-          index: { type: 'integer' },
-          word: str,
-          definitions: arr(obj({ text: str, partOfSpeech: str, tags: strArray, levels: arr({ type: 'string', enum: ['A1', 'B2'] }) })),
-        })
-      ),
+      meanings: arr(obj({ members: strArray, partOfSpeech: str, text: str, tags: strArray, levels: strArray })),
     });
-    const result = (await generate('Words/phrases:\n[1] "cat"\n[2] "run fast"', schema)) as {
-      words: Array<{ index: number; word: string; definitions: unknown[] }>;
-    };
-    expect(result.words.map((w) => [w.index, w.word])).toEqual([
-      [1, 'cat'],
-      [2, 'run fast'],
-    ]);
-    expect(result.words[0].definitions).toHaveLength(2);
+    const prompt = 'Senses:\n\nA1 (noun) Mock sense 1 | e.g. x\nA2 (noun) Mock sense 2 | e.g. y\nB1 (noun) Mock sense 1 | e.g. z';
+    const result = (await generate(prompt, schema)) as { meanings: Array<{ members: string[] }> };
+    expect(result.meanings.map((m) => m.members)).toEqual([['A1', 'B1'], ['A2']]);
   });
 
   it('returns levels of every listed definition for the FreeDictionary levels schema', async () => {

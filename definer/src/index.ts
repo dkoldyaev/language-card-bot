@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import { env, NotConfiguredError } from './core/env';
+import { startLlmWorker } from './core/llm_queue';
 import { defineRouter } from './routes/define';
 
 dotenv.config();
@@ -24,6 +25,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 const PORT = env.PORT;
 
 if (require.main === module) {
+  startLlmWorker();
   app.listen(PORT, () => {
     console.log(`Definer application listening on port ${PORT}`);
   });

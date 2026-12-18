@@ -17,6 +17,7 @@ function appSpecific<T extends z.ZodType>(schema: T) {
 
 const envSchema = z.object({
   PORT: z.string().min(1),
+  // Redis of the definitions cache and of the LLM job queue
   CACHE_URL: z.string().min(1),
   DEFINER_APP_TYPE: z.enum(DEFINER_APPS),
   LLM_SERVICE_URL: appSpecific(z.string()),

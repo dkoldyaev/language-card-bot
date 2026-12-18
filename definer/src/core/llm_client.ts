@@ -11,10 +11,24 @@ export interface LlmTarget {
   model: string;
 }
 
+/** One request to the LLM service, as it travels through the job queue. */
+export interface LlmRequest {
+  serviceUrl: string;
+  prompt: string;
+  jsonSchema: Record<string, unknown>;
+  llm: LlmTarget;
+}
+
+/** Asks the model and returns its answer parsed with `schema`. Adapters get one of these instead of calling HTTP. */
+export type AskLlm = <T extends z.ZodType>(schema: T, prompt: string, llm: LlmTarget) => Promise<z.output<T>>;
+
 const LlmErrorBodySchema = z.strictObject({
-  error: z.enum(['INVALID_REQUEST', 'OUTPUT_TRUNCATED', 'INVALID_OUTPUT', 'INTERNAL']),
+  error: z.enum(['INVALID_REQUEST', 'NOT_CONFIGURED', 'OUTPUT_TRUNCATED', 'INVALID_OUTPUT', 'INTERNAL']),
   message: z.string(),
 });
+
+/** The LLM service refused the request itself: sending it again cannot help. */
+export class LlmRequestRejectedError extends Error {}
 
 /**
  * The strict JSON Schema of a zod schema. Answer schemas are built from `z.strictObject` with
@@ -35,21 +49,16 @@ export function toStrictJsonSchema(schema: z.ZodType): Record<string, unknown> {
   return jsonSchema;
 }
 
-/** Asks the model at the standard tier and returns its answer, parsed with `schema`. */
-export async function generateStructured<T extends z.ZodType>(
-  serviceUrl: string,
-  schema: T,
-  prompt: string,
-  llm: LlmTarget
-): Promise<z.output<T>> {
-  const response = await fetch(serviceUrl, {
+/** Sends one request to the LLM service at the standard tier and returns the raw answer. */
+export async function requestLlmService(request: LlmRequest): Promise<unknown> {
+  const response = await fetch(request.serviceUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      prompt,
-      provider: llm.provider,
-      model: llm.model,
-      jsonSchema: toStrictJsonSchema(schema),
+      prompt: request.prompt,
+      provider: request.llm.provider,
+      model: request.llm.model,
+      jsonSchema: request.jsonSchema,
       serviceTier: 'standard',
     }),
   });
@@ -63,13 +72,18 @@ export async function generateStructured<T extends z.ZodType>(
       body = undefined;
     }
     const parsed = LlmErrorBodySchema.safeParse(body);
-    throw new Error(
-      parsed.success
-        ? `LLM service error (${response.status} ${parsed.data.error}): ${parsed.data.message}`
-        : `LLM service error (${response.status}): ${text}`
-    );
+    const message = parsed.success
+      ? `LLM service error (${response.status} ${parsed.data.error}): ${parsed.data.message}`
+      : `LLM service error (${response.status}): ${text}`;
+    const rejected = parsed.success && (parsed.data.error === 'INVALID_REQUEST' || parsed.data.error === 'NOT_CONFIGURED');
+    throw rejected ? new LlmRequestRejectedError(message) : new Error(message);
   }
 
-  const body = z.strictObject({ data: z.unknown() }).parse(await response.json());
-  return schema.parse(body.data);
+  return z.strictObject({ data: z.unknown() }).parse(await response.json()).data;
+}
+
+/** An AskLlm that calls the LLM service right away, without the job queue: for tests and dev scripts. */
+export function directLlm(serviceUrl: string): AskLlm {
+  return async (schema, prompt, llm) =>
+    schema.parse(await requestLlmService({ serviceUrl, prompt, jsonSchema: toStrictJsonSchema(schema), llm }));
 }

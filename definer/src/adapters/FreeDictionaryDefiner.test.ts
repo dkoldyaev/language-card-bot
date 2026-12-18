@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { directLlm } from '../core/llm_client';
 import { FreeDictionaryDefiner } from './FreeDictionaryDefiner';
 
 const definerOptions = {
   translatorApiUrl: 'http://translator:3001/api/v1/translate',
   translatorAppType: 'mock',
-  llmServiceUrl: 'http://llm:3003/api/v1/generate',
   llmProvider: 'mistral',
   llmModel: 'open-mistral-nemo',
   translatorLlm: null,
+  ask: directLlm('http://llm:3003/api/v1/generate'),
 } as const;
 
 describe('FreeDictionaryDefiner', () => {
@@ -231,7 +232,7 @@ describe('FreeDictionaryDefiner', () => {
     expect(result).toEqual([]);
   });
 
-  it('should return empty array gracefully when translator service fails', async () => {
+  it('should fail, not answer no definitions, when the translator service fails', async () => {
     const mockFetch = vi.fn()
       .mockResolvedValueOnce({
         ok: true,
@@ -249,9 +250,16 @@ describe('FreeDictionaryDefiner', () => {
     global.fetch = mockFetch;
 
     const definer = new FreeDictionaryDefiner(definerOptions);
-    const result = await definer.define('test', 'fr');
 
+    await expect(definer.define('test', 'fr')).rejects.toThrow('Failed to translate definitions via Translator service: 500');
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(result).toEqual([]);
+  });
+
+  it('should fail, not answer no definitions, when FreeDictionary API is down', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, statusText: 'Service Unavailable' });
+
+    const definer = new FreeDictionaryDefiner(definerOptions);
+
+    await expect(definer.define('dog', 'en')).rejects.toThrow('Failed to fetch "dog" from FreeDictionary API: 503');
   });
 });

@@ -11,6 +11,7 @@ import { DefinitionItemSchema } from '../core/contract';
 import { DefinerFactory } from '../core/DefinerFactory';
 import { configured, env } from '../core/env';
 import type { DefinerAppType, DefinitionItem, IDefiner } from '../core/IDefiner';
+import { queuedLlm, startLlmWorker } from '../core/llm_queue';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
 
 function printUsage() {
@@ -182,6 +183,8 @@ async function runHttpTest(args: ParsedArgs): Promise<DefinitionItem[]> {
 
 async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
   let definer: IDefiner;
+  // LLM requests go through the job queue; this process runs its worker for the duration of the test
+  startLlmWorker();
 
   if (args.app === 'mistral' || args.app === 'gemini' || args.app === 'llm') {
     const provider = args.provider !== undefined
@@ -193,11 +196,7 @@ async function runDirectTest(args: ParsedArgs): Promise<DefinitionItem[]> {
     const model = args.model !== undefined ? args.model : configured('LLM_MODEL', args.app);
     const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : configured('LLM_SERVICE_URL', args.app);
 
-    definer = new LLMAdapter({
-      provider,
-      model,
-      llmServiceUrl,
-    });
+    definer = new LLMAdapter({ llm: { provider, model }, ask: queuedLlm(llmServiceUrl) });
   } else {
     definer = DefinerFactory.getDefiner(args.app, null);
   }
@@ -230,7 +229,7 @@ async function main() {
     if (args.isJson) {
       console.log(JSON.stringify(definitions, null, 2));
       console.log(`\n⏱️  Elapsed: ${elapsedMs}ms`);
-      return;
+      process.exit(0);
     }
 
     console.log(`✨ Found ${definitions.length} definition(s) [${elapsedMs}ms]:\n`);
@@ -250,6 +249,8 @@ async function main() {
     }
 
     console.log('');
+    // The queue keeps Redis connections open
+    process.exit(0);
   } catch (error: unknown) {
     const elapsedMs = Date.now() - startTime;
     const message = error instanceof Error ? error.message : error;

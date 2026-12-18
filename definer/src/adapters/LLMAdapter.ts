@@ -1,102 +1,132 @@
-import { z } from 'zod';
 import type { DefinitionItem, IDefiner } from '../core/IDefiner';
-import { generateStructured } from '../core/llm_client';
-import type { LanguageCode } from '../types/language';
+import type { AskLlm, LlmTarget } from '../core/llm_client';
+import { LANGUAGE_NAMES, type LanguageCode } from '../types/language';
+import {
+  DRAFT_PROMPTS,
+  DraftAnswerSchema,
+  type DraftSense,
+  GroupingAnswerSchema,
+  groupingPrompt,
+  type IdentifiedSense,
+  ReviewAnswerSchema,
+  reviewPrompt,
+} from './sense_prompts';
 
-export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+export { CEFR_LEVELS } from './sense_prompts';
 
-const definitionsAnswerSchema = z.strictObject({
-  words: z
-    .array(
-      z.strictObject({
-        index: z.int().describe('1-based index corresponding to the input word/phrase'),
-        word: z.string().describe('The target word/phrase'),
-        definitions: z
-          .array(
-            z.strictObject({
-              text: z.string().describe('Definition text without containing the target word itself'),
-              partOfSpeech: z.string().describe('Part of speech for this sense (e.g. noun, verb, adjective)'),
-              tags: z.array(z.string()).describe('Usage or domain tags (e.g. formal, slang, technical)'),
-              levels: z.array(z.enum(CEFR_LEVELS)).describe('Applicable CEFR proficiency levels'),
-            })
-          )
-          .describe('Definitions for this word/phrase'),
-      })
-    )
-    .describe('List of words with their definitions in the exact order requested'),
-});
+/** A meaning is kept when at least this many drafts found it on their own. */
+export const MIN_SUPPORT = 2;
 
-export interface LLMAdapterOptions {
-  provider: 'mistral' | 'gemini' | 'mock';
-  model: string;
-  llmServiceUrl: string;
+/** A meaning the drafts agreed on, with how many of them found it. */
+interface AgreedMeaning {
+  item: DefinitionItem & { partOfSpeech: string };
+  example: string;
+  support: number;
 }
 
+export interface LLMAdapterOptions {
+  llm: LlmTarget;
+  ask: AskLlm;
+}
+
+/**
+ * Definitions written by an LLM in three stages, each request going through `ask`:
+ * 1. several drafts list the word's senses independently, each asked a different way;
+ * 2. one request groups the drafts' senses by meaning and writes a definition per group;
+ *    a meaning found by fewer than MIN_SUPPORT drafts is dropped (made-up senses rarely repeat);
+ * 3. a review drops repeats and meanings that do not exist. It cannot drop as made-up a meaning
+ *    every draft found, and a repeat must point at an earlier sense that stays.
+ * A model asked for "as many senses as possible" pads the list with repeats and inventions;
+ * this asks only for real senses and lets agreement between drafts decide which ones are.
+ */
 export class LLMAdapter implements IDefiner {
-  private provider: 'mistral' | 'gemini' | 'mock';
-  private model: string;
-  private llmServiceUrl: string;
+  private readonly llm: LlmTarget;
+  private readonly ask: AskLlm;
 
   constructor(options: LLMAdapterOptions) {
-    this.provider = options.provider;
-    this.model = options.model;
-    this.llmServiceUrl = options.llmServiceUrl;
+    this.llm = options.llm;
+    this.ask = options.ask;
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
-    const [result] = await this.defineBatch([text], language);
-    return result || [];
+    return this.defineWord(text, LANGUAGE_NAMES[language]);
   }
 
+  /** Words are defined independently and at once; the LLM queue decides how many requests run in parallel. */
   async defineBatch(texts: string[], language: LanguageCode): Promise<DefinitionItem[][]> {
-    if (texts.length === 0) {
-      return [];
-    }
-
-    // Chunk into smaller batches (e.g. 5 words) to avoid LLM timeouts and payload issues
-    const CHUNK_SIZE = 5;
-    const allResults: DefinitionItem[][] = [];
-
-    for (let i = 0; i < texts.length; i += CHUNK_SIZE) {
-      const chunkTexts = texts.slice(i, i + CHUNK_SIZE);
-      const chunkResults = await this.defineChunk(chunkTexts, language);
-      allResults.push(...chunkResults);
-    }
-
-    return allResults;
+    return Promise.all(texts.map((text) => this.defineWord(text, LANGUAGE_NAMES[language])));
   }
 
-  private async defineChunk(texts: string[], language: LanguageCode): Promise<DefinitionItem[][]> {
-    const itemsFormat = texts.map((t, idx) => `[${idx + 1}] "${t}"`).join('\n');
-    const prompt = `Please provide a comprehensive and extensive list with the maximum possible number of distinct definitions and senses for each of the following words/phrases in the language "${language}".
-Cover all proficiency levels from beginner (A1, A2) to intermediate (B1, B2) and advanced/mastery (C1, C2), ranging from simple, accessible explanations to nuanced, figurative, formal, and specialized meanings.
+  private async defineWord(word: string, language: string): Promise<DefinitionItem[]> {
+    const drafts = await Promise.all(
+      DRAFT_PROMPTS.map((prompt) => this.ask(DraftAnswerSchema, prompt(word, language), this.llm))
+    );
+    const agreed = await this.agree(word, language, drafts.map((draft) => draft.senses));
+    if (agreed.length === 0) return [];
+    return this.review(word, language, agreed);
+  }
 
-CRITICAL REQUIREMENTS:
-1. For each word/phrase, return its definitions under its corresponding 1-based index or word text.
-2. Under NO circumstances should the target word or phrase (including its inflections, plurals, or variations, case-insensitive) appear anywhere in the text of its definitions. Never provide circular definitions or the word itself; explain the meaning purely through description, context, and function.
-3. For each definition sense, you must provide:
-   - "text": The explanation of the meaning purely through description, context, and function.
-   - "partOfSpeech": The part of speech for this sense (e.g. noun, verb, adjective, adverb, preposition, conjunction, idiom, etc.).
-   - "tags": An array of relevant usage, domain, or stylistic tags (e.g. "formal", "informal", "slang", "technical", "archaic", "literary", "idiomatic", etc.). If no special tags apply, return an empty array.
-   - "levels": An array of applicable CEFR proficiency levels (A1, A2, B1, B2, C1, C2) where this definition sense is typically learned or used. A definition may span multiple levels (e.g. ["A1", "A2"] or ["B1"]).
+  private async agree(word: string, language: string, drafts: DraftSense[][]): Promise<AgreedMeaning[]> {
+    // Ids are the draft letter and the sense number: A1, A2, ..., B1, ...
+    const senses: Array<IdentifiedSense & { draft: number }> = drafts.flatMap((draft, d) =>
+      draft.map((sense, s) => ({ ...sense, id: `${String.fromCharCode(65 + d)}${s + 1}`, draft: d }))
+    );
+    if (senses.length === 0) return [];
 
-Words/phrases:
-${itemsFormat}`;
+    const { meanings } = await this.ask(
+      GroupingAnswerSchema,
+      groupingPrompt(word, language, drafts.length, senses),
+      this.llm
+    );
 
-    const { words } = await generateStructured(this.llmServiceUrl, definitionsAnswerSchema, prompt, {
-      provider: this.provider,
-      model: this.model,
-    });
-
-    const results: DefinitionItem[][] = texts.map(() => []);
-    for (const entry of words) {
-      if (entry.index < 1 || entry.index > texts.length) {
-        throw new Error(`LLM answered for word index ${entry.index}, but only ${texts.length} word(s) were asked`);
-      }
-      // Strict decoding cannot forbid an empty string (providers ignore minLength), so empty definitions are dropped
-      results[entry.index - 1] = entry.definitions.filter((definition) => definition.text !== '');
+    const byId = new Map(senses.map((sense) => [sense.id, sense]));
+    const grouped = new Set<string>();
+    const agreed: AgreedMeaning[] = [];
+    for (const meaning of meanings) {
+      // An id the drafts do not have, or one already counted in an earlier group, backs nothing
+      const members = meaning.members.flatMap((id) => {
+        const sense = byId.get(id);
+        if (!sense || grouped.has(id)) return [];
+        grouped.add(id);
+        return [sense];
+      });
+      const support = new Set(members.map((sense) => sense.draft)).size;
+      // Strict decoding cannot forbid an empty string (providers ignore minLength)
+      if (support < MIN_SUPPORT || meaning.text.trim() === '') continue;
+      agreed.push({
+        item: { text: meaning.text, partOfSpeech: meaning.partOfSpeech, tags: meaning.tags, levels: meaning.levels },
+        example: members[0].example,
+        support,
+      });
     }
-    return results;
+    return agreed;
+  }
+
+  private async review(word: string, language: string, agreed: AgreedMeaning[]): Promise<DefinitionItem[]> {
+    const { reviews } = await this.ask(
+      ReviewAnswerSchema,
+      reviewPrompt(
+        word,
+        language,
+        agreed.map(({ item, example }) => ({ partOfSpeech: item.partOfSpeech, text: item.text, example }))
+      ),
+      this.llm
+    );
+    const verdicts = new Map(reviews.map((review) => [review.index - 1, review]));
+    const unanimous = DRAFT_PROMPTS.length;
+
+    const kept: boolean[] = [];
+    agreed.forEach((meaning, i) => {
+      const review = verdicts.get(i);
+      if (review?.verdict === 'duplicate') {
+        const original = review.duplicateOf === null ? -1 : review.duplicateOf - 1;
+        kept.push(!(original >= 0 && original < i && kept[original]));
+      } else if (review?.verdict === 'wrong') {
+        kept.push(meaning.support >= unanimous);
+      } else {
+        kept.push(true);
+      }
+    });
+    return agreed.filter((_, i) => kept[i]).map(({ item }) => item);
   }
 }
-
