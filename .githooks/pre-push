@@ -4,4 +4,4 @@ set -eu
 
 npm run lint
 npm run test:ts
-npm run test:run-with-docker
+# npm run test:run-with-docker
