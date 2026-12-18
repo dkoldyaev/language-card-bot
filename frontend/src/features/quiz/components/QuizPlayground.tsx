@@ -3,7 +3,7 @@ import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import ShuffleRoundedIcon from '@mui/icons-material/ShuffleRounded';
 import TranslateRoundedIcon from '@mui/icons-material/TranslateRounded';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import apiClient, { imageSrc } from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
 import { trackEvent } from '../../../shared/lib/analytics';
@@ -72,6 +72,7 @@ export default function QuizPlayground() {
   const [submitting, setSubmitting] = useState(false);
   const [suggestion, setSuggestion] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const answerInputRef = useRef<HTMLInputElement>(null);
 
   const quizCard = useStore((state) => state.quizCard);
   const quizEvaluation = useStore((state) => state.quizEvaluation);
@@ -112,6 +113,7 @@ export default function QuizPlayground() {
       console.error('Failed to submit answer:', error);
     } finally {
       setSubmitting(false);
+      answerInputRef.current?.focus();
     }
   };
 
@@ -127,6 +129,7 @@ export default function QuizPlayground() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: Clear suggestion when card changes
   useEffect(() => {
     setSuggestion('');
+    answerInputRef.current?.focus();
   }, [quizCard]);
 
   if (!quizCard) return null;
@@ -215,7 +218,9 @@ export default function QuizPlayground() {
               placeholder={t('quiz.answerPlaceholder')}
               value={suggestion}
               onChange={(event) => setSuggestion(event.target.value)}
-              disabled={submitting}
+              inputRef={answerInputRef}
+              // Read-only rather than disabled while the answer is checked: a disabled field loses focus.
+              slotProps={{ htmlInput: { readOnly: submitting, 'aria-busy': submitting } }}
               autoComplete="off"
             />
           }
