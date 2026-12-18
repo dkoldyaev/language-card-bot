@@ -1,20 +1,47 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env } from '../../core/env';
 import { prisma } from '../../prisma';
-import {
-  attachExistingImagesToDefinition,
-  attachImagesToDefinition,
-  extractKeywordsFromDefinition,
-  fetchImagesFromGenerator,
-  getImagesForDefinitionText,
-  normalizeKeywordsText,
-  processDefinitionImage,
-} from './image.service';
+import { attachFoundImages, fetchImagesFromGenerator, reportImageUses, searchCandidates } from './image.service';
+import type { GeneratedImage } from './image.type';
+import type { FoundImage } from './image_query.service';
 
-// LLM generate calls go through undici's fetch (for long timeouts); route them into the global fetch mock
-vi.mock('undici', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('undici')>()),
-  fetch: (url: string, init: RequestInit) => global.fetch(url, init),
-}));
+function generated(url: string, overrides: Partial<GeneratedImage> = {}): GeneratedImage {
+  return {
+    url,
+    hotlink: true,
+    authorName: 'Annie Spratt',
+    authorUrl: 'https://unsplash.com/@anniespratt?utm_source=language_cards&utm_medium=referral',
+    pageUrl: `${url}/page`,
+    providerName: 'Unsplash',
+    providerUrl: 'https://unsplash.com/?utm_source=language_cards&utm_medium=referral',
+    license: null,
+    description: 'car, air filter, engine',
+    useUrl: null,
+    ...overrides,
+  };
+}
+
+function found(url: string, query: string, overrides: Partial<GeneratedImage> = {}): FoundImage {
+  return { ...generated(url, overrides), query };
+}
+
+/** A saved row, credited unless told otherwise. */
+function row(id: number, url: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    url,
+    source: 'unsplash',
+    text: 'auto car',
+    hosted: false,
+    authorName: 'Annie Spratt',
+    authorUrl: null,
+    pageUrl: `${url}/page`,
+    providerName: 'Unsplash',
+    providerUrl: 'https://unsplash.com/',
+    license: null,
+    ...extra,
+  };
+}
 
 describe('Image Feature Service', () => {
   const originalFetch = global.fetch;
@@ -27,66 +54,31 @@ describe('Image Feature Service', () => {
     global.fetch = originalFetch;
   });
 
-  describe('normalizeKeywordsText', () => {
-    it('creates deterministic, sorted, lowercase keyword text', () => {
-      const text1 = normalizeKeywordsText(['Pet', 'Cat']);
-      const text2 = normalizeKeywordsText(['cat', 'pet']);
-      expect(text1).toBe('cat pet');
-      expect(text1).toBe(text2);
-    });
-  });
-
-  describe('extractKeywordsFromDefinition', () => {
-    it('calls LLM API and parses returned keywords', async () => {
+  describe('fetchImagesFromGenerator', () => {
+    it('calls image-generator service and returns credited images', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({
-          data: {
-            keywordSets: [['car part', 'filter']],
-          },
-        }),
+        json: async () => [[generated('https://images.site.com/photo-1.jpg')]],
       } as unknown as Response);
 
-      const keywordSets = await extractKeywordsFromDefinition('a device for filtering air entering an engine');
+      const images = await fetchImagesFromGenerator(['car air filter'], { provider: 'pixabay', perQuery: 10 });
 
       expect(global.fetch).toHaveBeenCalledTimes(1);
-      expect(keywordSets).toEqual([['car part', 'filter']]);
+      expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body))).toEqual({
+        queries: ['car air filter'],
+        provider: 'pixabay',
+        perQuery: 10,
+      });
+      expect(images).toEqual([[generated('https://images.site.com/photo-1.jpg')]]);
     });
 
-    it('handles LLM error response by throwing an exception', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        text: async () => 'Internal Server Error',
-      } as unknown as Response);
-
-      await expect(
-        extractKeywordsFromDefinition('any definition')
-      ).rejects.toThrow('LLM service error (500): Internal Server Error');
-    });
-  });
-
-  describe('fetchImagesFromGenerator', () => {
-    it('calls image-generator service and returns URLs', async () => {
+    it('rejects an image without the credit its provider requires', async () => {
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => [['https://images.site.com/photo-1.jpg']],
       } as unknown as Response);
 
-      const urls = await fetchImagesFromGenerator([['car', 'filter']]);
-
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      expect(urls).toEqual([['https://images.site.com/photo-1.jpg']]);
-    });
-
-    it('filters out empty or non-string URLs from generator response', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [['', 'https://images.site.com/photo-1.jpg', '   ']],
-      } as unknown as Response);
-
-      const urls = await fetchImagesFromGenerator([['car']]);
-      expect(urls).toEqual([['', 'https://images.site.com/photo-1.jpg', '   ']]);
+      await expect(fetchImagesFromGenerator(['car'], { provider: 'pixabay', perQuery: 10 })).rejects.toThrow();
     });
 
     it('throws error when image-generator returns non-ok status', async () => {
@@ -96,93 +88,64 @@ describe('Image Feature Service', () => {
         text: async () => 'Service Unavailable',
       } as unknown as Response);
 
-      await expect(
-        fetchImagesFromGenerator([['car']])
-      ).rejects.toThrow('Image Generator API error (503)');
+      await expect(fetchImagesFromGenerator(['car'], { provider: 'pixabay', perQuery: 10 })).rejects.toThrow('Image Generator API error (503)');
+    });
+
+    it('gives up on an image-generator that does not answer in time', async () => {
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [] } as unknown as Response);
+
+      await fetchImagesFromGenerator(['car'], { provider: 'pixabay', perQuery: 10 });
+
+      expect(global.fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     });
   });
 
-  describe('attachExistingImagesToDefinition', () => {
-    it('connects all existing images to the definition in a single batch query if not already connected', async () => {
-      const existingImages = [
-        {
-          id: 1,
-          url: 'https://images.site.com/car-1.jpg',
-          source: 'mock',
-          text: 'auto car',
-          definitions: [{ id: 10 }],
-        },
-        {
-          id: 2,
-          url: 'https://images.site.com/car-2.jpg',
-          source: 'mock',
-          text: 'auto car',
-          definitions: [{ id: 10 }],
-        },
-      ];
+  describe('searchCandidates', () => {
+    it('makes all searches in one call and returns each photo once, with the search that found it', async () => {
+      const river = generated('https://images.site.com/river.jpg');
+      const shore = generated('https://images.site.com/shore.jpg');
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [[river], [river, shore]] } as unknown as Response);
 
-      const updateSpy = vi.spyOn(prisma.definition, 'update').mockResolvedValue({ id: 20 } as never);
+      const candidates = await searchCandidates(['river bank', 'river shore'], { provider: 'pixabay', perQuery: 10 });
 
-      const attached = await attachExistingImagesToDefinition(20, existingImages);
-
-      expect(attached).toHaveLength(2);
-      expect(updateSpy).toHaveBeenCalledTimes(1);
-      expect(updateSpy).toHaveBeenCalledWith({
-        where: { id: 20 },
-        data: {
-          images: {
-            connect: [{ id: 1 }, { id: 2 }],
-          },
-        },
-      });
-    });
-
-    it('skips connection if all images are already connected to this definition', async () => {
-      const existingImages = [
-        {
-          id: 1,
-          url: 'https://images.site.com/car-1.jpg',
-          source: 'mock',
-          text: 'auto car',
-          definitions: [{ id: 20 }],
-        },
-      ];
-
-      const updateSpy = vi.spyOn(prisma.definition, 'update');
-      const attached = await attachExistingImagesToDefinition(20, existingImages);
-
-      expect(attached).toHaveLength(1);
-      expect(updateSpy).not.toHaveBeenCalled();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(candidates).toEqual([
+        { ...river, query: 'river bank' },
+        { ...shore, query: 'river shore' },
+      ]);
     });
   });
 
-  describe('attachImagesToDefinition', () => {
-    it('atomically upserts and attaches image to definition in prisma', async () => {
-      const mockImage = {
-        id: 1,
-        url: 'https://images.site.com/photo-1.jpg',
-        source: 'mock',
-        text: 'auto car',
-        createdAt: new Date(),
-      };
+  describe('attachFoundImages', () => {
+    it('upserts a hotlinked image by its page with its credit and attaches it to the definition', async () => {
+      const photo = found('https://images.site.com/photo-1.jpg', 'Auto Car');
+      const upsertSpy = vi
+        .spyOn(prisma.image, 'upsert')
+        .mockResolvedValue(row(1, photo.url, { pageUrl: photo.pageUrl }) as never);
 
-      const upsertSpy = vi.spyOn(prisma.image, 'upsert').mockResolvedValue(mockImage as never);
-
-      const result = await attachImagesToDefinition(10, [['https://images.site.com/photo-1.jpg']], [['car', 'auto']]);
+      const result = await attachFoundImages(10, [photo], 'unsplash');
 
       expect(result).toHaveLength(1);
-      expect(result[0].url).toBe('https://images.site.com/photo-1.jpg');
+      expect(result[0]).toMatchObject({ id: 1, url: photo.url, hosted: false, authorName: 'Annie Spratt' });
       expect(upsertSpy).toHaveBeenCalledWith({
-        where: { url: 'https://images.site.com/photo-1.jpg' },
+        where: { pageUrl: photo.pageUrl },
         update: {
           definitions: {
             connect: { id: 10 },
           },
         },
         create: {
-          url: 'https://images.site.com/photo-1.jpg',
-          source: expect.any(String),
+          url: photo.url,
+          source: 'unsplash',
           text: 'auto car',
+          hosted: false,
+          authorName: photo.authorName,
+          authorUrl: photo.authorUrl,
+          pageUrl: photo.pageUrl,
+          providerName: photo.providerName,
+          providerUrl: photo.providerUrl,
+          license: null,
+          file: undefined,
           definitions: {
             connect: { id: 10 },
           },
@@ -190,269 +153,86 @@ describe('Image Feature Service', () => {
       });
     });
 
-    it('connects existing image without duplicating via atomic upsert', async () => {
-      const existingImage = {
-        id: 5,
-        url: 'https://images.site.com/photo-1.jpg',
-        source: 'mock',
-        text: 'auto car',
-        definitions: [],
-        createdAt: new Date(),
-      };
-
-      const upsertSpy = vi.spyOn(prisma.image, 'upsert').mockResolvedValue(existingImage as never);
-
-      const result = await attachImagesToDefinition(12, [['https://images.site.com/photo-1.jpg']], [['car', 'auto']]);
-
-      expect(result).toHaveLength(1);
-      expect(upsertSpy).toHaveBeenCalledWith({
-        where: { url: 'https://images.site.com/photo-1.jpg' },
-        update: {
-          definitions: {
-            connect: { id: 12 },
-          },
-        },
-        create: {
-          url: 'https://images.site.com/photo-1.jpg',
-          source: expect.any(String),
-          text: 'auto car',
-          definitions: {
-            connect: { id: 12 },
-          },
-        },
+    it('copies a picture that may not be hotlinked (Pixabay) and saves it as hosted', async () => {
+      const photo = found('https://pixabay.com/get/abc_640.jpg', 'apple', {
+        hotlink: false,
+        providerName: 'Pixabay',
+        pageUrl: 'https://pixabay.com/photos/apple-1/',
       });
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'image/jpeg' }),
+        arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+      } as unknown as Response);
+      const upsertSpy = vi
+        .spyOn(prisma.image, 'upsert')
+        .mockResolvedValue(row(7, photo.url, { hosted: true, providerName: 'Pixabay' }) as never);
+
+      const result = await attachFoundImages(10, [photo], 'pixabay');
+
+      expect(global.fetch).toHaveBeenCalledWith(photo.url, { signal: expect.any(AbortSignal) });
+      expect(upsertSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            hosted: true,
+            // A Buffer: Prisma walks a plain Uint8Array key by key, blocking the process
+            file: { create: { data: Buffer.from([1, 2, 3]), contentType: 'image/jpeg' } },
+          }),
+        })
+      );
+      expect(result[0]).toMatchObject({ id: 7, hosted: true });
     });
 
-    it('ignores invalid or empty URLs without calling upsert', async () => {
+    it('drops a picture that may not be hotlinked when it cannot be copied', async () => {
+      const photo = found('https://pixabay.com/get/expired_640.jpg', 'apple', { hotlink: false });
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        headers: new Headers({ 'content-type': 'text/html' }),
+      } as unknown as Response);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       const upsertSpy = vi.spyOn(prisma.image, 'upsert');
-      const attached = await attachImagesToDefinition(10, [['', 'invalid-url', '   ']], [['car', 'auto']]);
-      expect(attached).toHaveLength(0);
+
+      const result = await attachFoundImages(10, [photo], 'pixabay');
+
+      expect(result).toEqual([]);
       expect(upsertSpy).not.toHaveBeenCalled();
     });
   });
 
-  describe('processDefinitionImage', () => {
-    it('does NOT make any external image generator requests if matching images exist in DB, and attaches all of them to second definition m2m', async () => {
-      // LLM extracts keywords
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          data: {
-            keywordSets: [['car', 'auto']],
-          },
-        }),
-      } as unknown as Response);
+  describe('reportImageUses', () => {
+    it('reports the kept photos of a bank that counts uses', async () => {
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204 } as unknown as Response);
+      const useUrl = 'https://api.unsplash.com/photos/abc/download?ixid=1';
 
-      const existingImages = [
-        {
-          id: 101,
-          url: 'https://existing.site/car1.jpg',
-          source: 'mock',
-          text: 'auto car',
-          definitions: [{ id: 1 }],
-        },
-        {
-          id: 102,
-          url: 'https://existing.site/car2.jpg',
-          source: 'mock',
-          text: 'auto car',
-          definitions: [{ id: 1 }],
-        },
-      ];
+      await reportImageUses('unsplash', [
+        found('https://images.site.com/a.jpg', 'river bank', { useUrl }),
+        found('https://images.site.com/b.jpg', 'river bank'),
+      ]);
 
-      vi.spyOn(prisma.definition, 'findUnique').mockResolvedValue(null);
-      vi.spyOn(prisma.image, 'findMany').mockResolvedValue(existingImages as never);
-      const updateSpy = vi.spyOn(prisma.definition, 'update').mockResolvedValue({ id: 2 } as never);
-
-      const results = await processDefinitionImage(2, 'a road vehicle with four wheels');
-
-      // 1. LLM was called once for keyword extraction
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-
-      // 2. Database was checked for matching keywords
-      expect(prisma.image.findMany).toHaveBeenCalledWith({
-        where: {
-          OR: [
-            { text: { in: ['auto car'] } },
-            { text: { in: ['car auto'] } },
-          ],
-        },
-        include: {
-          definitions: true,
-        },
-      });
-
-      // 3. Both images attached to definition 2 m2m
-      expect(updateSpy).toHaveBeenCalledTimes(1);
-      expect(updateSpy).toHaveBeenCalledWith({
-        where: { id: 2 },
-        data: {
-          images: {
-            connect: [{ id: 101 }, { id: 102 }],
-          },
-        },
-      });
-
-      // 4. Returned results contain both images
-      expect(results).toHaveLength(2);
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${env.IMAGE_GENERATOR_API_URL}/uses`,
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ provider: 'unsplash', useUrls: [useUrl] }) })
+      );
     });
 
-    it('fetches from image-generator and creates new images when no matching keywords exist in DB', async () => {
-      // First fetch call is LLM, second fetch call is image-generator
-      global.fetch = vi.fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({
-            data: {
-              keywordSets: [['airplane', 'flight']],
-            },
-          }),
-        } as unknown as Response)
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => [['https://images.site.com/plane.jpg']],
-        } as unknown as Response);
+    it('sends nothing for photos without use URLs', async () => {
+      global.fetch = vi.fn();
 
-      vi.spyOn(prisma.definition, 'findUnique').mockResolvedValue(null);
-      vi.spyOn(prisma.image, 'findMany').mockResolvedValue([]);
-      vi.spyOn(prisma.image, 'upsert').mockResolvedValue({
-        id: 201,
-        url: 'https://images.site.com/plane.jpg',
-        source: 'mock',
-        text: 'airplane flight',
-      } as never);
+      await reportImageUses('pixabay', [found('https://images.site.com/a.jpg', 'apple')]);
 
-      const results = await processDefinitionImage(5, 'a powered flying vehicle with fixed wings');
-
-      // Both LLM and image-generator called
-      expect(global.fetch).toHaveBeenCalledTimes(2);
-      expect(prisma.image.upsert).toHaveBeenCalledWith({
-        where: { url: 'https://images.site.com/plane.jpg' },
-        update: {
-          definitions: {
-            connect: { id: 5 },
-          },
-        },
-        create: {
-          url: 'https://images.site.com/plane.jpg',
-          source: expect.any(String),
-          text: 'airplane flight',
-          definitions: {
-            connect: { id: 5 },
-          },
-        },
-      });
-      expect(results).toHaveLength(1);
-    });
-  });
-
-
-
-  describe('English keywords enforcement', () => {
-
-    it('extractKeywordsFromDefinition includes strict instruction that keywords must be in English regardless of definition language', async () => {
-      let capturedBody: unknown;
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url: unknown, options: RequestInit) => {
-        capturedBody = JSON.parse(options.body);
-        return {
-          ok: true,
-          json: async () => ({ data: { keywordSets: [['apple', 'fruit']] } }),
-        } as never;
-      });
-
-      const russianDefinition = 'Съедобный плод домашней яблони';
-      const keywords = await extractKeywordsFromDefinition(russianDefinition);
-
-      expect(capturedBody.prompt).toContain('All keywords MUST be in English, regardless of the language of the definition. Translate non-English concepts into English.');
-      expect(capturedBody.jsonSchema).toEqual({
-        type: 'object',
-        properties: {
-          keywordSets: {
-            type: 'array',
-            items: {
-              type: 'array',
-              items: { type: 'string' }
-            },
-            description: 'List of keyword sets, where each set is an array of 1 or 2 English words for image search',
-          },
-        },
-        required: ['keywordSets'],
-        additionalProperties: false,
-      });
-      expect(capturedBody.prompt).toContain(russianDefinition);
-      expect(keywords).toEqual([['apple', 'fruit']]);
-    });
-  });
-
-  describe('getImagesForDefinitionText', () => {
-    it('returns existing images from DB if matching keywords found without calling generator', async () => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
-        if (url.toString().includes('generate')) {
-          return {
-            ok: true,
-            json: async () => ({ data: { keywordSets: [['apple', 'fruit']] } }),
-          } as never;
-        }
-        throw new Error('Image generator should not be called');
-      });
-
-      vi.spyOn(prisma.image, 'findMany').mockResolvedValue([
-        { url: 'https://images.site.com/apple.jpg', source: 'unsplash', text: 'apple fruit' },
-      ] as never);
-
-      const result = await getImagesForDefinitionText('an edible round fruit');
-      expect(result.fromDb).toBe(true);
-      expect(result.keywordSets).toEqual([['apple', 'fruit']]);
-      expect(result.images[0].url).toBe('https://images.site.com/apple.jpg');
+      expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    it('fetches from generator when no matching images exist in DB', async () => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown) => {
-        if (url.toString().includes('generate')) {
-          return {
-            ok: true,
-            json: async () => ({ data: { keywordSets: [['banana', 'fruit']] } }),
-          } as never;
-        }
-        return {
-          ok: true,
-          json: async () => [['https://images.site.com/banana.jpg']],
-        } as never;
-      });
+    it('only logs a failed report: the card keeps its picture', async () => {
+      global.fetch = vi.fn().mockRejectedValue(new Error('timeout'));
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      vi.spyOn(prisma.image, 'findMany').mockResolvedValue([]);
-
-      const result = await getImagesForDefinitionText('a long yellow fruit');
-      expect(result.fromDb).toBe(false);
-      expect(result.keywordSets).toEqual([['banana', 'fruit']]);
-      expect(result.images[0].url).toBe('https://images.site.com/banana.jpg');
-    });
-  });
-
-  describe('empty results and fallback handling', () => {
-    it('returns empty array and does not query DB or generator if keywords are empty', async () => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
-        ok: true,
-        json: async () => ({ data: { keywordSets: [] } }),
-      } as never));
-
-      vi.spyOn(prisma.definition, 'findUnique').mockResolvedValue(null);
-      const findManySpy = vi.spyOn(prisma.image, 'findMany');
-      const results = await processDefinitionImage(1, '');
-      expect(results).toEqual([]);
-      expect(findManySpy).not.toHaveBeenCalled();
-    });
-
-    it('getImagesForDefinitionText returns empty array when keywords are empty', async () => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
-        ok: true,
-        json: async () => ({ data: { keywordSets: [] } }),
-      } as never));
-
-      const result = await getImagesForDefinitionText('');
-      expect(result.keywordSets).toEqual([]);
-      expect(result.images).toEqual([]);
-      expect(result.fromDb).toBe(false);
+      await expect(
+        reportImageUses('unsplash', [found('https://images.site.com/a.jpg', 'x', { useUrl: 'https://api.unsplash.com/d' })])
+      ).resolves.toBeUndefined();
+      expect(log).toHaveBeenCalled();
     });
   });
 });

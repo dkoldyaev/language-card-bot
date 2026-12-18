@@ -7,117 +7,97 @@ dotenv.config();
 
 import { z } from 'zod';
 import { env } from '../core/env';
+import { fetchImagesFromGenerator, type ImageProvider, providerFor } from '../features/image/image.service';
+import type { GeneratedImage } from '../features/image/image.type';
 import {
-  extractKeywordsFromDefinition,
-  normalizeKeywordsText,
-} from '../features/image/image.service';
-import { prisma } from '../prisma';
+  keepSearchableQueries,
+  loadWordMeanings,
+  type PhotoKind,
+  planImageQueries,
+  QUERY_SETTINGS,
+  type WordMeanings,
+} from '../features/image/image_query.service';
 
 function printUsage() {
   console.log(`
-Usage:
-  npm run image:cli -- [options] [definition...]
-  npm run test:cli:image -- [options] [definition...]
+Shows the image searches the LLM writes for the meanings of a word (writer pass, then the check)
+and what the image provider returns for them, before the photo review. Nothing is saved;
+src/scripts/image-eval.ts runs the whole pipeline, review included.
 
-Arguments:
-  [definition...]               Text of the definition to search images for
+Usage:
+  npm run image:cli -- -w <word> -l <language> [options] <meaning> [<meaning> ...]
+  npm run image:cli -- --definition-ids <id,id,...> [options]
 
 Options:
-  --word, -w <word>                     Target word (guaranteed to be the FIRST keyword)
-  --definition, -d, --text, -t <text>   Text of the definition
-  --provider, -p <provider>             Image provider: 'mock' | 'unsplash' | 'pexels' | 'pixabay' | 'wikimedia'
-  --keywords, -k <keywords>             Manually specify keywords (e.g. "car, automobile")
-  --llm-provider <provider>             LLM provider for keywords: 'mock' | 'mistral' | 'gemini'
-  --llm-model, -m <model>               LLM model name
-  --save, -s                            Save newly fetched images to the database
-  --urls-only                           Output only image URLs (one per line)
-  --json                                Output result as JSON
-  --help, -h                            Show this help message
+  --word, -w <word>             The word; every quoted meaning after the options is one of its meanings
+  --language, -l <code>         Language of the word, e.g. en, es
+  --definition-ids <ids>        Plan for these saved definitions, with all meanings of their words as context
+  --queries, -q <q1,q2>         Skip the LLM and search with these queries (one meaning only)
+  --provider, -p <provider>     Image provider: mock | unsplash | pexels | pixabay | wikimedia
+                                (default for this run: IMAGE_OBJECT_PROVIDER or IMAGE_SCENE_PROVIDER,
+                                by the kind of photo the writer chose)
+  --no-search                   Only plan the searches, do not ask the image provider
+  --json                        Output result as JSON
+  --help, -h                    Show this help message
 
 Examples:
-  # Simple test with definition text
-  npm run image:cli -- "an edible fruit produced by an apple tree"
-
-  # Test with explicit provider
-  npm run image:cli -- "a large four-wheeled motor vehicle" --provider unsplash
-
-  # Output URLs only
-  npm run image:cli -- "a domestic mammal that provides milk" --urls-only
+  npm run image:cli -- -w bank -l en "an institution that keeps money" "the land alongside a river"
+  npm run image:cli -- -w esposas -l es -p pixabay "Pulseras metálicas para sujetar a un detenido"
+  npm run image:cli -- --definition-ids 812,813,814 --no-search
 `);
 }
 
-const ValidProviders = ['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia'] as const;
-type ImageProviderType = typeof ValidProviders[number];
+const ArgsSchema = z
+  .object({
+    word: z.string().min(1).optional(),
+    language: z.string().min(2).optional(),
+    meanings: z.array(z.string().min(1)),
+    definitionIds: z.array(z.int().positive()).optional(),
+    queries: z.array(z.string()).optional(),
+    provider: z.enum(['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia']).optional(),
+    search: z.boolean(),
+    json: z.boolean(),
+  })
+  .superRefine((args, ctx) => {
+    if (args.definitionIds) {
+      if (args.meanings.length > 0 || args.word) {
+        ctx.addIssue({ code: 'custom', message: 'use either --definition-ids or a word with its meanings' });
+      }
+      return;
+    }
+    if (!args.word || !args.language || args.meanings.length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'a word (-w), its language (-l) and at least one meaning are required' });
+    }
+    if (args.queries && args.meanings.length !== 1) {
+      ctx.addIssue({ code: 'custom', message: '--queries works with exactly one meaning' });
+    }
+  });
+type Args = z.infer<typeof ArgsSchema>;
 
-const ValidLLMProviders = ['mock', 'mistral', 'gemini'] as const;
-type LLMProviderType = typeof ValidLLMProviders[number];
-
-interface ParsedArgs {
-  definitionText: string;
-  wordText?: string;
-  provider?: ImageProviderType;
-  keywords?: string[];
-  llmProvider?: LLMProviderType;
-  llmModel?: string;
-  save: boolean;
-  urlsOnly: boolean;
-  isJson: boolean;
-}
-
-function parseArgs(): ParsedArgs {
+function parseArgs(): Args {
   const argv = process.argv.slice(2);
-  if (argv.includes('--help') || argv.includes('-h')) {
-    printUsage();
-    process.exit(0);
-  }
-
-  const positional: string[] = [];
-  let definitionText: string | undefined;
-  let wordText: string | undefined;
-  let provider: string | undefined;
-  let rawKeywords: string | undefined;
-  let llmProvider: string | undefined;
-  let llmModel: string | undefined;
-  let save = false;
-  let urlsOnly = false;
-  let isJson = false;
-
+  const raw: Record<string, unknown> = { meanings: [], search: true, json: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--word' || arg === '-w') {
-      wordText = argv[++i];
-    } else if (arg.startsWith('--word=')) {
-      wordText = arg.split('=')[1];
-    } else if (arg === '--definition' || arg === '-d' || arg === '--text' || arg === '-t') {
-      definitionText = argv[++i];
-    } else if (arg.startsWith('--definition=')) {
-      definitionText = arg.split('=')[1];
-    } else if (arg.startsWith('--text=')) {
-      definitionText = arg.split('=')[1];
+    if (arg === '--help' || arg === '-h') {
+      printUsage();
+      process.exit(0);
+    } else if (arg === '--word' || arg === '-w') {
+      raw.word = argv[++i];
+    } else if (arg === '--language' || arg === '-l') {
+      raw.language = argv[++i];
+    } else if (arg === '--definition-ids') {
+      raw.definitionIds = argv[++i].split(',').map((id) => Number(id.trim()));
+    } else if (arg === '--queries' || arg === '-q') {
+      raw.queries = argv[++i].split(',').map((q) => q.trim());
     } else if (arg === '--provider' || arg === '-p') {
-      provider = argv[++i];
-    } else if (arg.startsWith('--provider=')) {
-      provider = arg.split('=')[1];
-    } else if (arg === '--keywords' || arg === '-k') {
-      rawKeywords = argv[++i];
-    } else if (arg.startsWith('--keywords=')) {
-      rawKeywords = arg.split('=')[1];
-    } else if (arg === '--llm-provider') {
-      llmProvider = argv[++i];
-    } else if (arg.startsWith('--llm-provider=')) {
-      llmProvider = arg.split('=')[1];
-    } else if (arg === '--llm-model' || arg === '-m') {
-      llmModel = argv[++i];
-    } else if (arg.startsWith('--llm-model=')) {
-      llmModel = arg.split('=')[1];
-    } else if (arg === '--save' || arg === '-s') {
-      save = true;
-    } else if (arg === '--urls-only') {
-      urlsOnly = true;
-    } else if (arg === '--json' || arg === '--raw') {
-      isJson = true;
+      raw.provider = argv[++i];
+    } else if (arg === '--no-search') {
+      raw.search = false;
+    } else if (arg === '--json') {
+      raw.json = true;
     } else if (!arg.startsWith('-')) {
-      positional.push(arg);
+      (raw.meanings as string[]).push(arg);
     } else {
       console.error(`Unknown option: ${arg}`);
       printUsage();
@@ -125,221 +105,122 @@ function parseArgs(): ParsedArgs {
     }
   }
 
-  const resolvedText = definitionText !== undefined ? definitionText : positional.join(' ');
-
-  const schema = z.object({
-    definitionText: z.string().min(1, 'Definition text is required (pass as argument or via --definition/-d)'),
-    provider: z.enum(ValidProviders).optional(),
-    llmProvider: z.enum(ValidLLMProviders).optional(),
-    llmModel: z.string().optional(),
-    save: z.boolean(),
-    urlsOnly: z.boolean(),
-    isJson: z.boolean(),
-  });
-
-  const parsed = schema.safeParse({
-    definitionText: resolvedText.trim().length > 0 ? resolvedText.trim() : undefined,
-    provider,
-    llmProvider,
-    llmModel,
-    save,
-    urlsOnly,
-    isJson,
-  });
-
-  const resolvedWord = wordText ? wordText.trim() : undefined;
-
+  const parsed = ArgsSchema.safeParse(raw);
   if (!parsed.success) {
-    console.error('❌ Validation error:');
-    parsed.error.issues.forEach((issue) => {
-      console.error(`  - ${issue.message}`);
-    });
-    console.log('\nRun with --help for usage details.');
+    for (const issue of parsed.error.issues) console.error(`❌ ${issue.path.join('.')}: ${issue.message}`);
+    printUsage();
     process.exit(1);
   }
-
-  const keywords = rawKeywords !== undefined ? rawKeywords.split(',').map(k => k.trim()).filter(Boolean) : undefined;
-
-  return {
-    ...parsed.data,
-    wordText: resolvedWord,
-    keywords,
-  };
+  return parsed.data;
 }
 
-async function extractKeywords(
-  definitionText: string,
-  wordText: string | undefined,
-  args: ParsedArgs
-): Promise<string[][]> {
-  if (args.keywords && args.keywords.length > 0) {
-    return [args.keywords];
-  }
-
-  try {
-    return await extractKeywordsFromDefinition(definitionText, wordText);
-  } catch (error) {
-    const err = error as { cause?: { code?: string }, message?: string };
-    const isNetworkError =
-      err?.cause?.code === 'ECONNREFUSED' ||
-      err?.message?.includes('fetch failed') ||
-      err?.message?.includes('ECONNREFUSED');
-
-    if (isNetworkError) {
-      if (!args.urlsOnly && !args.isJson) {
-        console.warn(`⚠️  LLM HTTP service (${env.LLM_API_URL}) is not running.`);
-      }
-      return [];
-    }
-    throw err;
-  }
+/** The meanings given on the command line, numbered 1..n in place of definition ids. */
+function wordFromArgs(args: Args): WordMeanings[] {
+  const meanings = args.meanings.map((text, i) => ({ definitionId: i + 1, text }));
+  return [
+    {
+      word: args.word as string,
+      language: args.language as string,
+      meanings,
+      targetIds: meanings.map((m) => m.definitionId),
+    },
+  ];
 }
 
-async function fetchImages(
-  keywordSets: string[][],
-  provider: ImageProviderType,
-  args: ParsedArgs
-): Promise<string[][]> {
-  try {
-    const response = await fetch(env.IMAGE_GENERATOR_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        keywords: keywordSets,
-        provider,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Image Generator API error (${response.status}): ${errorText}`);
-    }
-
-    const urls = (await response.json()) as string[][];
-    return Array.isArray(urls) ? urls : [];
-  } catch (error) {
-    const err = error as { cause?: { code?: string }, message?: string };
-    const isNetworkError =
-      err?.cause?.code === 'ECONNREFUSED' ||
-      err?.message?.includes('fetch failed') ||
-      err?.message?.includes('ECONNREFUSED');
-
-    if (isNetworkError) {
-      if (!args.urlsOnly && !args.isJson) {
-        console.warn(`⚠️  Image Generator HTTP service (${env.IMAGE_GENERATOR_API_URL}) is not running.`);
-        console.warn('   Generating mock image URL for test verification.');
-      }
-      return keywordSets.map(ks => [`https://mockimage.tw/photo/640x480/282c34/61dafb/${encodeURIComponent(ks.join(' '))}`]);
-    }
-    throw err;
-  }
+interface MeaningReport {
+  id: number;
+  word: string;
+  meaning: string;
+  kind: PhotoKind;
+  picture: string | null;
+  proposed: string[];
+  checks: Array<{ query: string; verdict: string; reason: string }>;
+  queries: string[];
+  images: Record<string, GeneratedImage[]>;
 }
 
 async function main() {
   const args = parseArgs();
-  const provider = args.provider !== undefined ? args.provider : env.IMAGE_GENERATOR_PROVIDER;
+  const providerOf = (report: MeaningReport): ImageProvider =>
+    args.provider ?? (report.kind === 'none' ? env.IMAGE_OBJECT_PROVIDER : providerFor(report.kind));
+  const words = args.definitionIds ? await loadWordMeanings(args.definitionIds) : wordFromArgs(args);
 
-  // 1. Extract keywords
-  const keywordSets = await extractKeywords(args.definitionText, args.wordText, args);
-  
-  const normalizedTexts = keywordSets.map(normalizeKeywordsText);
-  const rawJoinedTexts = keywordSets.map(ks => ks.join(' '));
-
-  let fromDb = false;
-  let source: string = provider;
-  let imageUrls: string[] = [];
-
-  // 2. Check if DB already has images with same keywords
-  let existingImages: Array<{ id: number; url: string; source: string; text: string }> = [];
-  try {
-    existingImages = await prisma.image.findMany({
-      where: {
-        OR: [
-          { text: { in: normalizedTexts } },
-          { text: { in: rawJoinedTexts } },
-        ],
-      },
-      select: {
-        id: true,
-        url: true,
-        source: true,
-        text: true,
-      },
+  const reports: MeaningReport[] = [];
+  if (args.queries) {
+    const [entry] = words;
+    reports.push({
+      id: 1,
+      word: entry.word,
+      meaning: entry.meanings[0].text,
+      kind: 'object',
+      picture: null,
+      proposed: [],
+      checks: [],
+      queries: keepSearchableQueries(args.queries, QUERY_SETTINGS),
+      images: {},
     });
-  } catch (error) {
-    const dbErr = error as { message?: string };
-    if (!args.urlsOnly && !args.isJson) {
-      console.warn(`⚠️  Database query skipped: ${dbErr.message}`);
-    }
-  }
-
-  if (existingImages.length > 0) {
-    fromDb = true;
-    source = `${existingImages[0].source} (database cached)`;
-    imageUrls = existingImages.map((img) => img.url);
   } else {
-    // 3. Fetch from Image Generator
-    const imageUrlGroups = await fetchImages(keywordSets, provider, args);
-
-    if (args.save && imageUrlGroups.length > 0) {
-      for (let i = 0; i < imageUrlGroups.length; i++) {
-        const text = normalizeKeywordsText(keywordSets[i] || []);
-        const urls = imageUrlGroups[i];
-        if (!Array.isArray(urls)) continue;
-        for (const url of urls) {
-          try {
-            await prisma.image.create({
-              data: {
-                url,
-                source: provider,
-                text,
-              },
-            });
-          } catch {
-            // ignore duplicate in save
-          }
-        }
+    const plan = await planImageQueries(words, QUERY_SETTINGS, {
+      check: true,
+      llm: { provider: env.LLM_PROVIDER, model: env.LLM_MODEL },
+    });
+    for (const entry of words) {
+      for (const id of entry.targetIds) {
+        const written = plan.writer.meanings.find((m) => m.id === id);
+        const checked = plan.check?.meanings.find((m) => m.id === id);
+        reports.push({
+          id,
+          word: entry.word,
+          meaning: entry.meanings.find((m) => m.definitionId === id)?.text ?? '',
+          kind: plan.plan[id]?.kind ?? 'none',
+          picture: written?.picture ?? null,
+          proposed: written?.queries ?? [],
+          checks: checked?.checks ?? [],
+          queries: plan.plan[id]?.queries ?? [],
+          images: {},
+        });
       }
     }
-    imageUrls = imageUrlGroups.flat();
   }
 
-  // 4. Output results
-  if (args.isJson) {
-    console.log(
-      JSON.stringify(
-        {
-          definition: args.definitionText,
-          keywords: keywordSets,
-          fromDb,
-          source,
-          urls: imageUrls,
-        },
-        null,
-        2
-      )
-    );
-  } else if (args.urlsOnly) {
-    for (const url of imageUrls) {
-      console.log(url);
+  if (args.search) {
+    for (const report of reports) {
+      if (report.queries.length === 0 || report.kind === 'none') continue;
+      const groups = await fetchImagesFromGenerator(report.queries, { provider: providerOf(report), perQuery: 3 });
+      report.queries.forEach((query, i) => {
+        report.images[query] = groups[i] ?? [];
+      });
     }
-  } else {
-    console.log('\n========================================');
-    console.log(`Definition: "${args.definitionText}"`);
-    console.log(`Keywords:   ${JSON.stringify(keywordSets)}`);
-    console.log(`Source:     ${source}`);
-    console.log(`From DB:    ${fromDb ? 'yes (cached)' : 'no (fetched)'}`);
-    console.log(`Images (${imageUrls.length}):`);
-    imageUrls.forEach((url, i) => {
-      console.log(`  ${i + 1}. ${url}`);
-    });
-    console.log('========================================\n');
   }
 
+  if (args.json) {
+    // process.exit would cut off output still waiting for a pipe
+    process.stdout.write(`${JSON.stringify({ meanings: reports }, null, 2)}\n`, () => process.exit(0));
+    return;
+  }
+
+  for (const report of reports) {
+    console.log(`\n[${report.id}] ${report.word}: ${report.meaning}`);
+    console.log(`  kind:     ${report.kind}${report.kind === 'none' ? '' : ` (searched on ${providerOf(report)})`}`);
+    if (report.picture) console.log(`  picture:  ${report.picture}`);
+    if (report.proposed.length > 0) console.log(`  proposed: ${report.proposed.join(' | ')}`);
+    for (const check of report.checks) {
+      console.log(`  check:    "${check.query}" → ${check.verdict} (${check.reason})`);
+    }
+    console.log(`  final:    ${report.queries.length > 0 ? report.queries.join(' | ') : 'none'}`);
+    for (const [query, images] of Object.entries(report.images)) {
+      console.log(`  "${query}":`);
+      for (const image of images) {
+        const license = image.license === null ? '' : `, ${image.license}`;
+        console.log(`    ${image.pageUrl}  (by ${image.authorName} on ${image.providerName}${license})`);
+      }
+    }
+  }
+  console.log('');
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error('❌ Error executing definition image test:', err);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });

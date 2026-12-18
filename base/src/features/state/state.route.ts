@@ -5,6 +5,7 @@ import { LanguageCodeSchema } from '../../types/language';
 import { getAuthUser } from '../auth/auth.service';
 import { publishEvent } from '../event_bus/event_bus.service';
 import type { StateSyncMercureEvent } from '../event_bus/event_bus.type';
+import { CREDITED_IMAGE } from '../image/image.type';
 import { getUserFeatureFlags, toCardImages } from '../user_features/user_features.service';
 import type { SyncResponse } from './state.type';
 
@@ -21,7 +22,7 @@ router.post('/sync', authMiddleware, async (req: Request, res: Response<SyncResp
         activeDictionary: true,
         currentWord: true,
         currentDefinition: {
-          include: { translation: true, images: true },
+          include: { translation: true, images: { where: CREDITED_IMAGE } },
         },
       },
     });

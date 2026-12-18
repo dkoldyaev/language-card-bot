@@ -83,10 +83,8 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       userId,
       createdDefinitions.map((d) => ({
         definitionId: d.id,
-        definitionText: d.text,
         username,
         wordId,
-        wordText,
       }))
     );
   } else if (job.name === 'fetchTranslations' || job.name === 'fetchTranslation') {

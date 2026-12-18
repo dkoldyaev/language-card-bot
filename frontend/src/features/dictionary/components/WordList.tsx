@@ -4,7 +4,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded';
 import SearchOffRoundedIcon from '@mui/icons-material/SearchOffRounded';
 import { useEffect, useState } from 'react';
-import apiClient from '../../../shared/api/client';
+import apiClient, { imageSrc } from '../../../shared/api/client';
 import StatusChip from '../../../shared/components/StatusChip';
 import WordDefinitionsProblem from '../../../shared/components/WordDefinitionsProblem';
 import { useTranslation } from '../../../shared/i18n';
@@ -19,6 +19,7 @@ import {
   EmptyState,
   ExpandableCard,
   Hint,
+  ImageCreditList,
   ImageViewer,
   InlineEditField,
   LoadingState,
@@ -28,7 +29,7 @@ import {
   Thumbnail,
   useConfirm,
 } from '../../../shared/ui';
-import useStore from '../../../store/useStore';
+import useStore, { type QuizCardImageItem } from '../../../store/useStore';
 
 /** The one inline edit open at a time: a definition, a translation, or a new definition. */
 type Editing = { kind: 'definition' | 'translation'; defId: number; wordId: number } | { kind: 'newDefinition'; wordId: number };
@@ -41,7 +42,7 @@ export default function WordList({ loading }: { loading: boolean }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [selectedWordIds, setSelectedWordIds] = useState<Set<number>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
+  const [selectedImage, setSelectedImage] = useState<QuizCardImageItem | null>(null);
 
   const dictionary = useStore((state) => state.dictionary);
   const setDictionary = useStore((state) => state.setDictionary);
@@ -338,17 +339,20 @@ export default function WordList({ loading }: { loading: boolean }) {
                       )}
 
                       {def.images && def.images.length > 0 && (
-                        <Stack direction="row" gap="sm" wrap>
-                          {def.images.map((img) => (
-                            <Thumbnail
-                              key={img.id}
-                              src={img.url}
-                              alt={textOf(def.text)}
-                              onOpen={() => setSelectedImageUrl(img.url)}
-                              onRemove={() => handleDeleteImage(word.id, def.id, img.id)}
-                              removeLabel={t('dictionary.deleteImageConfirm')}
-                            />
-                          ))}
+                        <Stack gap="xs">
+                          <Stack direction="row" gap="sm" wrap>
+                            {def.images.map((img) => (
+                              <Thumbnail
+                                key={img.id}
+                                src={imageSrc(img)}
+                                alt={textOf(def.text)}
+                                onOpen={() => setSelectedImage(img)}
+                                onRemove={() => handleDeleteImage(word.id, def.id, img.id)}
+                                removeLabel={t('dictionary.deleteImageConfirm')}
+                              />
+                            ))}
+                          </Stack>
+                          <ImageCreditList credits={def.images} />
                         </Stack>
                       )}
 
@@ -371,7 +375,13 @@ export default function WordList({ loading }: { loading: boolean }) {
         )}
       </Stack>
 
-      <ImageViewer src={selectedImageUrl} alt={t('dictionary.yourWords')} onClose={() => setSelectedImageUrl(null)} closeLabel={t('quiz.closeImagePreview')} />
+      <ImageViewer
+        src={selectedImage ? imageSrc(selectedImage) : null}
+        alt={t('dictionary.yourWords')}
+        credit={selectedImage}
+        onClose={() => setSelectedImage(null)}
+        closeLabel={t('quiz.closeImagePreview')}
+      />
       {confirmDialog}
     </Section>
   );

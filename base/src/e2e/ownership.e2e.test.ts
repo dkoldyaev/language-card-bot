@@ -44,7 +44,7 @@ describe('Ownership E2E', () => {
           create: {
             text: 'a round fruit',
             translation: { create: { text: 'яблоко' } },
-            images: { create: { url: 'https://images.test/apple.png', source: 'test', text: 'apple' } },
+            images: { create: { url: 'https://images.test/apple.png', source: 'test', text: 'apple', hosted: false, authorName: 'Jane', authorUrl: null, pageUrl: 'https://images.test/apple', providerName: 'Test', providerUrl: 'https://images.test/', license: null } },
           },
         },
       },

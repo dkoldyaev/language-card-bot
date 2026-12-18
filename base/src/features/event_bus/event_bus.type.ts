@@ -1,4 +1,5 @@
 import type { LanguageCode } from '../../types/language';
+import type { CardImage } from '../image/image.type';
 
 export type MercureVersion = 'v1';
 
@@ -110,11 +111,7 @@ export interface DefinitionTranslateLoadedEvent extends BaseMercureEvent {
   words: DefinitionTranslateLoadedWordItem[];
 }
 
-export interface QuizCardImageItem {
-  id: number;
-  url: string;
-  source: string;
-}
+export type QuizCardImageItem = CardImage;
 
 export interface QuizCardMercureEvent extends BaseMercureEvent {
   type: 'quiz_card';
@@ -150,7 +147,7 @@ export interface QuizCleanupMercureEvent extends BaseMercureEvent {
 
 export interface DefinitionImagesLoadedDefinitionItem {
   id: number;
-  images: { id: number; url: string; source: string }[];
+  images: CardImage[];
 }
 
 export interface DefinitionImagesLoadedEvent extends BaseMercureEvent {

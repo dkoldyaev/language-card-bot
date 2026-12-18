@@ -17,10 +17,18 @@ function providerSpecific<T extends z.ZodType>(schema: T) {
 const envSchema = z.object({
   PORT: z.string().min(1),
   CACHE_URL: z.string().min(1),
-  // The provider the Base service asks for; it must be fully configured
-  IMAGE_GENERATOR_PROVIDER: z.enum(IMAGE_PROVIDERS),
+  // Longest wait for one image bank request; a bank that hangs must not hold the job forever
+  PROVIDER_TIMEOUT_MS: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  // The providers the Base service asks for, comma-separated; each must be fully configured
+  IMAGE_GENERATOR_PROVIDERS: z
+    .string()
+    .min(1)
+    .transform((value) => value.split(',').map((provider) => provider.trim()))
+    .pipe(z.array(z.enum(IMAGE_PROVIDERS)).min(1)),
   MOCK_TIMEOUT: providerSpecific(z.string().regex(/^\d+$/).transform(Number)),
   UNSPLASH_ACCESS_KEY: providerSpecific(z.string()),
+  // utm_source of the links back to Unsplash its attribution guideline asks for
+  UNSPLASH_APP_NAME: providerSpecific(z.string().regex(/^[a-z0-9_]+$/, 'lowercase letters, digits and underscores')),
   PEXELS_API_KEY: providerSpecific(z.string()),
   PIXABAY_API_KEY: providerSpecific(z.string()),
   WIKIMEDIA_USER_AGENT: providerSpecific(z.string()),
@@ -31,24 +39,27 @@ type ProviderSpecificKey = {
   [K in keyof Env]: null extends Env[K] ? K : never;
 }[keyof Env];
 
-/** The variable each image provider needs. */
-export const PROVIDER_REQUIREMENTS: Record<(typeof IMAGE_PROVIDERS)[number], ProviderSpecificKey> = {
-  mock: 'MOCK_TIMEOUT',
-  unsplash: 'UNSPLASH_ACCESS_KEY',
-  pexels: 'PEXELS_API_KEY',
-  pixabay: 'PIXABAY_API_KEY',
-  wikimedia: 'WIKIMEDIA_USER_AGENT',
+/** The variables each image provider needs. */
+export const PROVIDER_REQUIREMENTS: Record<(typeof IMAGE_PROVIDERS)[number], ProviderSpecificKey[]> = {
+  mock: ['MOCK_TIMEOUT'],
+  unsplash: ['UNSPLASH_ACCESS_KEY', 'UNSPLASH_APP_NAME'],
+  pexels: ['PEXELS_API_KEY'],
+  pixabay: ['PIXABAY_API_KEY'],
+  wikimedia: ['WIKIMEDIA_USER_AGENT'],
 };
 
 const parsedEnv = envSchema
   .superRefine((data, ctx) => {
-    const key = PROVIDER_REQUIREMENTS[data.IMAGE_GENERATOR_PROVIDER];
-    if (data[key] === null) {
-      ctx.addIssue({
-        code: 'custom',
-        path: [key],
-        message: `required when IMAGE_GENERATOR_PROVIDER=${data.IMAGE_GENERATOR_PROVIDER}`,
-      });
+    for (const provider of new Set(data.IMAGE_GENERATOR_PROVIDERS)) {
+      for (const key of PROVIDER_REQUIREMENTS[provider]) {
+        if (data[key] === null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `required when IMAGE_GENERATOR_PROVIDERS includes ${provider}`,
+          });
+        }
+      }
     }
   })
   .safeParse(process.env);

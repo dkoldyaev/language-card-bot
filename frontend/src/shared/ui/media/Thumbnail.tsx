@@ -1,6 +1,7 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { Box, ButtonBase, IconButton, Modal } from '@mui/material';
 import { radiusTokens } from '../tokens/radii';
+import { ImageCredit, type ImageCreditInfo } from './ImageCredit';
 
 export interface ThumbnailProps {
   src: string;
@@ -48,19 +49,36 @@ export function Thumbnail({ src, alt, onOpen, onRemove, removeLabel }: Thumbnail
   );
 }
 
-/** A picture over the page; the close button, a click outside it or Escape closes it. */
-export function ImageViewer({ src, alt, onClose, closeLabel }: { src: string | null; alt: string; onClose: () => void; closeLabel: string }) {
+/** A picture over the page with its credit; the close button, a click outside it or Escape closes it. */
+export function ImageViewer({
+  src,
+  alt,
+  credit,
+  onClose,
+  closeLabel,
+}: {
+  src: string | null;
+  alt: string;
+  credit: ImageCreditInfo | null;
+  onClose: () => void;
+  closeLabel: string;
+}) {
   return (
     <Modal open={Boolean(src)} onClose={onClose} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
-      <Box onClick={onClose} sx={{ position: 'relative', outline: 'none', maxWidth: '100%', maxHeight: '100%', display: 'flex' }}>
+      <Box onClick={onClose} sx={{ position: 'relative', outline: 'none', maxWidth: '100%', maxHeight: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
         {src && (
           <Box
             component="img"
             src={src}
             alt={alt}
             onClick={(event: React.MouseEvent) => event.stopPropagation()}
-            sx={{ maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain', borderRadius: `${radiusTokens.md}px`, boxShadow: 24, bgcolor: 'background.paper' }}
+            sx={{ maxWidth: '100%', maxHeight: '85vh', objectFit: 'contain', borderRadius: `${radiusTokens.md}px`, boxShadow: 24, bgcolor: 'background.paper' }}
           />
+        )}
+        {src && credit && (
+          <Box sx={{ px: 1, py: 0.5, borderRadius: `${radiusTokens.sm}px`, backgroundColor: 'rgba(0, 0, 0, 0.72)' }}>
+            <ImageCredit credit={credit} tone="overlay" />
+          </Box>
         )}
         <IconButton
           onClick={onClose}
@@ -74,16 +92,24 @@ export function ImageViewer({ src, alt, onClose, closeLabel }: { src: string | n
   );
 }
 
-/** A wide picture inside a card, with a caption chip on it; a click opens it bigger. */
-export function CardImage({ src, alt, caption, onOpen, openLabel }: { src: string; alt: string; caption: string; onOpen: () => void; openLabel: string }) {
+/** A wide picture inside a card with its credit on it; a click on the picture opens it bigger. */
+export function CardImage({
+  src,
+  alt,
+  credit,
+  onOpen,
+  openLabel,
+}: {
+  src: string;
+  alt: string;
+  credit: ImageCreditInfo;
+  onOpen: () => void;
+  openLabel: string;
+}) {
   return (
-    <ButtonBase
-      onClick={onOpen}
-      aria-label={openLabel}
+    <Box
       sx={{
         position: 'relative',
-        display: 'block',
-        width: '100%',
         borderRadius: `${radiusTokens.md}px`,
         overflow: 'hidden',
         border: '1px solid',
@@ -93,25 +119,25 @@ export function CardImage({ src, alt, caption, onOpen, openLabel }: { src: strin
         '&:hover': { boxShadow: 3 },
       }}
     >
-      <Box component="img" src={src} alt={alt} loading="lazy" sx={{ width: '100%', maxHeight: { xs: 220, sm: 280 }, objectFit: 'cover', display: 'block' }} />
+      <ButtonBase onClick={onOpen} aria-label={openLabel} sx={{ display: 'block', width: '100%' }}>
+        <Box component="img" src={src} alt={alt} loading="lazy" sx={{ width: '100%', maxHeight: { xs: 220, sm: 280 }, objectFit: 'cover', display: 'block' }} />
+      </ButtonBase>
       <Box
-        component="span"
         sx={{
           position: 'absolute',
           bottom: 10,
           right: 10,
+          left: { xs: 10, sm: 'auto' },
+          width: 'fit-content',
+          ml: 'auto',
           px: 1,
           py: 0.25,
           borderRadius: `${radiusTokens.sm}px`,
           backgroundColor: 'rgba(0, 0, 0, 0.72)',
-          color: '#FFFFFF',
-          fontWeight: 700,
-          fontSize: '0.75rem',
-          textTransform: 'capitalize',
         }}
       >
-        {caption}
+        <ImageCredit credit={credit} tone="overlay" />
       </Box>
-    </ButtonBase>
+    </Box>
   );
 }

@@ -113,7 +113,23 @@ describe('Quiz Route', () => {
 
   describe.each([
     [false, []],
-    [true, [{ id: 7, url: 'https://img.example/apple.jpg', source: 'wikimedia' }]],
+    [
+      true,
+      [
+        {
+          id: 7,
+          url: 'https://img.example/apple.jpg',
+          source: 'wikimedia',
+          hosted: false,
+          authorName: 'Jane',
+          authorUrl: null,
+          pageUrl: 'https://commons.wikimedia.org/wiki/File:Apple.jpg',
+          providerName: 'Wikimedia Commons',
+          providerUrl: 'https://commons.wikimedia.org/',
+          license: 'CC BY-SA 4.0',
+        },
+      ],
+    ],
   ])('card images when CARD_IMAGES is %s', (cardImages, expectedImages) => {
     it('sends images only to users with the feature', async () => {
       const token = jwt.sign({ id: 1, username: 'test_user' }, JWT_SECRET, { expiresIn: '1h' });
@@ -128,7 +144,24 @@ describe('Quiz Route', () => {
           wordId: 10,
           createdAt: new Date(),
           translation: null,
-          images: [{ id: 7, url: 'https://img.example/apple.jpg', source: 'wikimedia', text: 'apple', createdAt: new Date() }],
+          images: [
+            {
+              id: 7,
+              url: 'https://img.example/apple.jpg',
+              source: 'wikimedia',
+              text: 'apple',
+              hosted: false,
+              authorName: 'Jane',
+              authorUrl: null,
+              pageUrl: 'https://commons.wikimedia.org/wiki/File:Apple.jpg',
+              providerName: 'Wikimedia Commons',
+              providerUrl: 'https://commons.wikimedia.org/',
+              license: 'CC BY-SA 4.0',
+              createdAt: new Date(),
+            },
+            // Saved before credits were kept: never sent
+            { id: 8, url: 'https://img.example/old.jpg', source: 'wikimedia', text: 'apple', hosted: false, authorName: null, authorUrl: null, pageUrl: null, providerName: null, providerUrl: null, license: null, createdAt: new Date() },
+          ],
         },
       } as unknown as Awaited<ReturnType<typeof quizService.generateQuizCard>>);
       prismaMock.userState.update.mockResolvedValue({} as UserState);

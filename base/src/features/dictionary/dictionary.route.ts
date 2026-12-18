@@ -2,7 +2,8 @@ import { type Request, type Response, Router } from 'express';
 import { authMiddleware } from '../../middleware/auth';
 import { prisma } from '../../prisma';
 import { getAuthUser } from '../auth/auth.service';
-import { getUserFeatureFlags } from '../user_features/user_features.service';
+import { CREDITED_IMAGE } from '../image/image.type';
+import { getUserFeatureFlags, toCardImages } from '../user_features/user_features.service';
 
 const router = Router();
 
@@ -43,7 +44,7 @@ router.get('/', authMiddleware, async (req: Request<Record<string, never>, unkno
         definitions: {
           include: {
             translation: true,
-            images: features.cardImages,
+            images: features.cardImages ? { where: CREDITED_IMAGE } : false,
             presets: {
               select: {
                 id: true,
@@ -62,7 +63,13 @@ router.get('/', authMiddleware, async (req: Request<Record<string, never>, unkno
     });
 
     res.json({
-      dictionary,
+      dictionary: dictionary.map((word) => ({
+        ...word,
+        definitions: word.definitions.map((definition) => ({
+          ...definition,
+          images: features.cardImages ? toCardImages(definition.images, features) : undefined,
+        })),
+      })),
       activeDictionaryId: dict.id,
       dictionaryInfo: {
         id: dict.id,

@@ -7,6 +7,14 @@ if (!apiBaseUrl) {
   throw new Error('VITE_API_BASE_URL is required');
 }
 
+/**
+ * Where a card picture is shown from. Pictures whose provider forbids permanent hotlinking
+ * (Pixabay) are copied by the backend and served from there.
+ */
+export function imageSrc(image: { id: number; url: string; hosted: boolean }): string {
+  return image.hosted ? `${apiBaseUrl}/image/${image.id}/file` : image.url;
+}
+
 const apiClient = axios.create({
   baseURL: apiBaseUrl,
   headers: {

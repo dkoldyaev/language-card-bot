@@ -6,6 +6,29 @@ import { getUserFeatureFlags } from '../user_features/user_features.service';
 
 const router = Router();
 
+/**
+ * Our copy of a picture whose provider forbids permanent hotlinking (Pixabay). Public, because an
+ * <img> sends no token; a copy never changes, so browsers may keep it.
+ */
+router.get('/:imageId/file', async (req: Request<{ imageId: string }>, res: Response) => {
+  const imageId = Number.parseInt(req.params.imageId, 10);
+  if (Number.isNaN(imageId)) {
+    return res.status(400).json({ error: 'Invalid image ID' });
+  }
+  try {
+    const file = await prisma.imageFile.findUnique({ where: { imageId } });
+    if (!file) {
+      return res.status(404).json({ error: 'Image not found' });
+    }
+    res.set('Content-Type', file.contentType);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(Buffer.from(file.data));
+  } catch (error) {
+    console.error('Serve image file error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 router.delete('/:definitionId/:imageId', authMiddleware, async (req: Request<{ definitionId: string, imageId: string }>, res: Response) => {
   const { id: userId } = getAuthUser(req);
   const definitionId = parseInt(req.params.definitionId, 10);

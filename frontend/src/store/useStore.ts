@@ -112,10 +112,18 @@ export interface DefinitionInput {
   presets?: PresetBadge[];
 }
 
+/** A card picture with the credit its provider requires; see imageSrc for where it is shown from. */
 export interface QuizCardImageItem {
   id: number;
   url: string;
   source: string;
+  hosted: boolean;
+  authorName: string;
+  authorUrl: string | null;
+  pageUrl: string;
+  providerName: string;
+  providerUrl: string;
+  license: string | null;
 }
 
 export interface QuizCardData {

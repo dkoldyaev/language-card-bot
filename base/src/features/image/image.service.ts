@@ -1,59 +1,29 @@
-import { z } from 'zod';
-import { env } from '../../core/env';
-import { generateStructured } from '../../core/llm_client';
+import { env, type IMAGE_PROVIDERS } from '../../core/env';
 import { prisma } from '../../prisma';
+import { type CardImage, type GeneratedImage, GeneratedImagesResponseSchema, toCardImage } from './image.type';
+import { type FoundImage, normalizeQuery, type PhotoKind } from './image_query.service';
 
-const KeywordSetsAnswerSchema = z.strictObject({
-  keywordSets: z
-    .array(z.array(z.string()))
-    .describe('List of keyword sets, where each set is an array of 1 or 2 English words for image search'),
-});
+/** A Pixabay picture is copied to our server; refuse anything bigger than a 640px photo can be. */
+const MAX_HOSTED_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export function normalizeKeywordsText(keywords: string[]): string {
-  return keywords
-    .map((k) => k.trim().toLowerCase())
-    .filter((k) => k.length > 0)
-    .sort()
-    .join(' ');
+export type ImageProvider = (typeof IMAGE_PROVIDERS)[number];
+
+/** The image bank searched for a kind of photo. */
+export function providerFor(kind: Exclude<PhotoKind, 'none'>): ImageProvider {
+  return kind === 'object' ? env.IMAGE_OBJECT_PROVIDER : env.IMAGE_SCENE_PROVIDER;
 }
 
-export async function extractKeywordsFromDefinition(definitionText: string, wordText?: string): Promise<string[][]> {
-  const prompt = wordText
-    ? `Extract multiple sets of keywords in English for image search for the target word "${wordText}" based on its definition:
-"${definitionText}"
-
-CRITICAL INSTRUCTIONS:
-- Generate 1 to 4 distinct sets of keywords that visually represent the definition.
-- Each keyword set MUST contain exactly 1 or 2 words.
-- All keywords MUST be in English, regardless of the language of the target word or definition. Translate non-English concepts into English.
-- If the target word "${wordText}" clarifies or adds necessary context to a keyword set, include it in the set.
-- Do NOT include the target word if it creates a tautology or redundancy (e.g., if target word is "apple" and the extracted word is "apple", just output ["apple"], not ["apple", "apple"]).
-- Output an array of arrays of strings.`
-    : `Extract multiple sets of visually descriptive keywords in English for image search from the following definition:
-"${definitionText}"
-
-CRITICAL INSTRUCTIONS:
-- Generate 1 to 4 distinct sets of keywords that visually represent the definition.
-- Each keyword set MUST contain exactly 1 or 2 words.
-- All keywords MUST be in English, regardless of the language of the definition. Translate non-English concepts into English.
-- Output an array of arrays of strings.`;
-
-  const { keywordSets } = await generateStructured(KeywordSetsAnswerSchema, prompt, {
-    provider: env.LLM_PROVIDER,
-    model: env.LLM_MODEL,
-    serviceTier: 'standard',
-  });
-  return keywordSets;
-}
-
-export async function fetchImagesFromGenerator(keywordSets: string[][]): Promise<string[][]> {
+/** Photos found for each query, in the same order; `perQuery` photos at most per query. */
+export async function fetchImagesFromGenerator(
+  queries: string[],
+  options: { provider: ImageProvider; perQuery: number }
+): Promise<GeneratedImage[][]> {
   const response = await fetch(env.IMAGE_GENERATOR_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      keywords: keywordSets,
-      provider: env.IMAGE_GENERATOR_PROVIDER,
-    }),
+    body: JSON.stringify({ queries, provider: options.provider, perQuery: options.perQuery }),
+    // The image-generator gives up on each image bank after its own timeout; this covers the rest
+    signal: AbortSignal.timeout(env.IMAGE_GENERATOR_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -61,204 +31,106 @@ export async function fetchImagesFromGenerator(keywordSets: string[][]): Promise
     throw new Error(`Image Generator API error (${response.status}): ${errorText}`);
   }
 
-  const urls = (await response.json()) as string[][];
-  return Array.isArray(urls) ? urls : [];
+  return GeneratedImagesResponseSchema.parse(await response.json());
 }
 
-export async function attachExistingImagesToDefinition(
-  definitionId: number,
-  existingImages: Array<{ id: number; url: string; source: string; text: string; definitions?: Array<{ id: number }> }>
-): Promise<Array<{ id: number; url: string; source: string; text: string }>> {
-  if (existingImages.length === 0) {
-    return [];
+/** Our own copy of a picture whose provider forbids permanent hotlinking, or null when it cannot be had. */
+async function downloadImage(url: string): Promise<{ data: Buffer<ArrayBuffer>; contentType: string } | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(env.IMAGE_DOWNLOAD_TIMEOUT_MS) });
+    const contentType = response.headers.get('content-type')?.split(';')[0].trim() ?? '';
+    if (!response.ok || !contentType.startsWith('image/')) {
+      console.error(`Could not copy image ${url}: HTTP ${response.status}, ${contentType || 'no content type'}`);
+      return null;
+    }
+    // A Buffer, not a plain Uint8Array: Prisma walks a Uint8Array in a nested create key by key,
+    // blocking the process for seconds per picture
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.byteLength === 0 || data.byteLength > MAX_HOSTED_IMAGE_BYTES) {
+      console.error(`Could not copy image ${url}: ${data.byteLength} bytes`);
+      return null;
+    }
+    return { data, contentType };
+  } catch (error) {
+    console.error(`Could not copy image ${url}:`, error);
+    return null;
   }
+}
 
-  // 1. Identify which images are not yet connected to this definition
-  const idsToConnect = existingImages
-    .filter((img) => !Array.isArray(img.definitions) || !img.definitions.some((d) => d.id === definitionId))
-    .map((img) => ({ id: img.id }));
+/** Photos found by all `queries`, the first search's first, each photo once. */
+export async function searchCandidates(
+  queries: string[],
+  options: { provider: ImageProvider; perQuery: number }
+): Promise<FoundImage[]> {
+  const groups = await fetchImagesFromGenerator(queries, options);
+  const seen = new Set<string>();
+  const result: FoundImage[] = [];
+  groups.forEach((images, i) => {
+    for (const image of images) {
+      if (seen.has(image.pageUrl)) continue;
+      seen.add(image.pageUrl);
+      result.push({ ...image, query: queries[i] });
+    }
+  });
+  return result;
+}
 
-  // 2. Perform a single batch connect if there are unlinked images
-  if (idsToConnect.length > 0) {
-    await prisma.definition.update({
-      where: { id: definitionId },
-      data: {
-        images: {
-          connect: idsToConnect,
-        },
+/** Saves the photos the review kept and attaches them to the meaning; a photo that may not be hotlinked is copied. */
+export async function attachFoundImages(
+  definitionId: number,
+  images: FoundImage[],
+  provider: ImageProvider
+): Promise<CardImage[]> {
+  const attached: CardImage[] = [];
+  for (const found of images) {
+    const copy = found.hotlink ? null : await downloadImage(found.url);
+    if (!found.hotlink && copy === null) {
+      // Showing the provider's URL instead would break its terms
+      continue;
+    }
+
+    const image = await prisma.image.upsert({
+      where: { pageUrl: found.pageUrl },
+      update: { definitions: { connect: { id: definitionId } } },
+      create: {
+        url: found.url,
+        source: provider,
+        text: normalizeQuery(found.query),
+        hosted: !found.hotlink,
+        authorName: found.authorName,
+        authorUrl: found.authorUrl,
+        pageUrl: found.pageUrl,
+        providerName: found.providerName,
+        providerUrl: found.providerUrl,
+        license: found.license,
+        file: copy === null ? undefined : { create: copy },
+        definitions: { connect: { id: definitionId } },
       },
     });
+    const cardImage = toCardImage(image);
+    if (cardImage !== null) attached.push(cardImage);
   }
-
-  // 3. Return the formatted list of images
-  return existingImages.map((img) => ({
-    id: img.id,
-    url: img.url,
-    source: img.source,
-    text: img.text,
-  }));
+  return attached;
 }
 
-export async function attachImagesToDefinition(
-  definitionId: number,
-  imageUrlGroups: string[][],
-  keywordSets: string[][]
-): Promise<Array<{ id: number; url: string; source: string; text: string }>> {
-  const attachedImages: Array<{ id: number; url: string; source: string; text: string }> = [];
-
-  for (let i = 0; i < imageUrlGroups.length; i++) {
-    const ks = keywordSets[i] || [];
-    const normalizedText = normalizeKeywordsText(ks);
-    const urls = imageUrlGroups[i];
-    if (!Array.isArray(urls)) continue;
-
-    for (const url of urls) {
-      if (!url || typeof url !== 'string' || !url.startsWith('http')) {
-        continue;
-      }
-
-      const image = await prisma.image.upsert({
-        where: { url },
-        update: {
-          definitions: {
-            connect: { id: definitionId },
-          },
-        },
-        create: {
-          url,
-          source: env.IMAGE_GENERATOR_PROVIDER,
-          text: normalizedText,
-          definitions: {
-            connect: { id: definitionId },
-          },
-        },
-      });
-      attachedImages.push(image);
+/**
+ * Tells the bank which of its photos went on a card, for banks that ask for it (Unsplash counts
+ * downloads). A failed report does not undo the card's picture, so it is only logged.
+ */
+export async function reportImageUses(provider: ImageProvider, images: FoundImage[]): Promise<void> {
+  const useUrls = images.flatMap((image) => (image.useUrl === null ? [] : [image.useUrl]));
+  if (useUrls.length === 0) return;
+  try {
+    const response = await fetch(`${env.IMAGE_GENERATOR_API_URL}/uses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, useUrls }),
+      signal: AbortSignal.timeout(env.IMAGE_GENERATOR_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.error(`Could not report image uses to ${provider}: HTTP ${response.status} ${await response.text()}`);
     }
+  } catch (error) {
+    console.error(`Could not report image uses to ${provider}:`, error);
   }
-
-  return attachedImages;
-}
-
-export async function processDefinitionImage(
-  definitionId: number,
-  definitionText: string,
-  wordText?: string
-): Promise<Array<{ id: number; url: string; source: string; text: string }>> {
-  // 1. Look up target word if not supplied
-  let targetWord = wordText;
-  if (!targetWord) {
-    try {
-      const def = await prisma.definition.findUnique({
-        where: { id: definitionId },
-        include: { word: true },
-      });
-      targetWord = def?.word?.text;
-    } catch {
-      // Ignore DB lookup error in tests if unmocked
-    }
-  }
-
-  // 2. Extract keywords
-  const keywordSets = await extractKeywordsFromDefinition(definitionText, targetWord);
-  if (keywordSets.length === 0) {
-    return [];
-  }
-
-  const normalizedTexts = keywordSets.map(normalizeKeywordsText);
-  const rawTexts = keywordSets.map(ks => ks.join(' '));
-
-  // 3. Check if the database table already has images with the same keywords
-  const existingImages = await prisma.image.findMany({
-    where: {
-      OR: [
-        { text: { in: normalizedTexts } },
-        { text: { in: rawTexts } },
-      ],
-    },
-    include: {
-      definitions: true,
-    },
-  });
-
-  const foundNormalizedTexts = new Set(existingImages.map(img => img.text));
-  const missingSets = keywordSets.filter(ks => {
-    const norm = normalizeKeywordsText(ks);
-    const raw = ks.join(' ');
-    return !foundNormalizedTexts.has(norm) && !foundNormalizedTexts.has(raw);
-  });
-
-  let newImages: Array<{ id: number; url: string; source: string; text: string }> = [];
-  if (missingSets.length > 0) {
-    const imageUrlGroups = await fetchImagesFromGenerator(missingSets);
-    newImages = await attachImagesToDefinition(definitionId, imageUrlGroups, missingSets);
-  }
-
-  const attachedExisting = await attachExistingImagesToDefinition(definitionId, existingImages);
-  return [...attachedExisting, ...newImages];
-}
-
-export interface DefinitionImagesResult {
-  keywordSets: string[][];
-  fromDb: boolean;
-  images: Array<{ url: string; source: string; text: string }>;
-}
-
-export async function getImagesForDefinitionText(
-  definitionText: string,
-  wordText?: string
-): Promise<DefinitionImagesResult> {
-  const keywordSets = await extractKeywordsFromDefinition(definitionText, wordText);
-  if (keywordSets.length === 0) {
-    return {
-      keywordSets: [],
-      fromDb: false,
-      images: [],
-    };
-  }
-
-  const normalizedTexts = keywordSets.map(normalizeKeywordsText);
-  const rawTexts = keywordSets.map(ks => ks.join(' '));
-
-  const existingImages = await prisma.image.findMany({
-    where: {
-      OR: [
-        { text: { in: normalizedTexts } },
-        { text: { in: rawTexts } },
-      ],
-    },
-    select: {
-      url: true,
-      source: true,
-      text: true,
-    },
-  });
-
-  const foundNormalizedTexts = new Set(existingImages.map(img => img.text));
-  const missingSets = keywordSets.filter(ks => {
-    const norm = normalizeKeywordsText(ks);
-    const raw = ks.join(' ');
-    return !foundNormalizedTexts.has(norm) && !foundNormalizedTexts.has(raw);
-  });
-
-  const newImages: Array<{ url: string; source: string; text: string }> = [];
-  if (missingSets.length > 0) {
-    const imageUrlGroups = await fetchImagesFromGenerator(missingSets);
-    for (let i = 0; i < imageUrlGroups.length; i++) {
-      const urls = imageUrlGroups[i] || [];
-      for (const url of urls) {
-        newImages.push({
-          url,
-          source: env.IMAGE_GENERATOR_PROVIDER,
-          text: normalizeKeywordsText(missingSets[i] || []),
-        });
-      }
-    }
-  }
-
-  return {
-    keywordSets,
-    fromDb: missingSets.length === 0,
-    images: [...existingImages, ...newImages],
-  };
 }

@@ -11,14 +11,11 @@ async function main() {
 
   console.log(`Testing Image Generator with provider: ${provider}`);
 
-  const sampleKeywords = [
-    ['car part', 'air', 'filter'],
-    ['cat', 'pet'],
-  ];
+  const sampleQueries = ['car air filter', 'cat'];
 
   try {
     const generator = ImageGeneratorFactory.getGenerator(provider);
-    const results = await generator.generate(sampleKeywords);
+    const results = await generator.generate(sampleQueries, { perQuery: 3 });
     console.log('Results:');
     console.log(JSON.stringify(results, null, 2));
     process.exit(0);

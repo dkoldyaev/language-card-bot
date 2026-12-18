@@ -3,6 +3,9 @@ import { z } from 'zod';
 
 dotenv.config();
 
+/** The image banks the image-generator can search. */
+export const IMAGE_PROVIDERS = ['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia'] as const;
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(1),
@@ -37,7 +40,23 @@ const envSchema = z.object({
   LLM_BATCHES_API_URL: z.string().min(1),
   LLM_BATCH_POLL_INTERVAL_MS: z.string().regex(/^\d+$/).transform(Number),
   IMAGE_GENERATOR_API_URL: z.string().min(1),
-  IMAGE_GENERATOR_PROVIDER: z.enum(['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia']),
+  // The image bank searched for each kind of picture: objects (things, animals, places) and
+  // scenes (an action, feeling or role shown by a typical situation)
+  IMAGE_OBJECT_PROVIDER: z.enum(IMAGE_PROVIDERS),
+  IMAGE_SCENE_PROVIDER: z.enum(IMAGE_PROVIDERS),
+  // Search jobs started per window, to stay inside the strictest selected bank's API limit
+  // (a job makes one image-generator call with up to 2 searches)
+  IMAGE_QUEUE_RATE_MAX: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  IMAGE_QUEUE_RATE_DURATION_MS: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  // Longest wait for the image-generator, and for downloading a copy of a picture that may not be hotlinked
+  IMAGE_GENERATOR_TIMEOUT_MS: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  IMAGE_DOWNLOAD_TIMEOUT_MS: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  // Image searches are written by the LLM for many meanings per call: "direct" calls it at once,
+  // "batch" goes through the provider's Batch API (half price, minutes to hours)
+  IMAGE_QUERY_LLM_MODE: z.enum(['direct', 'batch']),
+  // Meanings per LLM call, and how long new meanings wait for others to join their batch
+  IMAGE_QUERY_BATCH_SIZE: z.string().regex(/^[1-9]\d*$/).transform(Number),
+  IMAGE_QUERY_COALESCE_MS: z.string().regex(/^[1-9]\d*$/).transform(Number),
   SUPPORTED_LANGUAGES: z.string().min(1),
 });
 

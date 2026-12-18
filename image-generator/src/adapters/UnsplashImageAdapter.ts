@@ -1,12 +1,25 @@
 import type { IImageGenerator } from '../core/IImageGenerator';
+import type { ImageResult, SearchOptions } from '../types/image';
 
 interface UnsplashPhoto {
+  alt_description: string | null;
+  description: string | null;
   urls: {
     raw: string;
     full: string;
     regular: string;
     small: string;
     thumb: string;
+  };
+  links: {
+    html: string;
+    download_location: string;
+  };
+  user: {
+    name: string;
+    links: {
+      html: string;
+    };
   };
 }
 
@@ -16,27 +29,47 @@ interface UnsplashSearchResponse {
   results: UnsplashPhoto[];
 }
 
+/**
+ * Unsplash API guidelines: show the hotlinked `urls.*` as returned (they carry `ixid`),
+ * credit "Photo by {name} on Unsplash" with links that carry utm_source={app}&utm_medium=referral,
+ * and report each use of a photo to its `links.download_location` (only photos put on a card,
+ * not every search result).
+ */
 export class UnsplashImageAdapter implements IImageGenerator {
-  constructor(private readonly accessKey: string) {}
+  constructor(
+    private readonly accessKey: string,
+    private readonly appName: string,
+    private readonly timeoutMs: number
+  ) {}
 
-  async generate(keywordGroups: string[][]): Promise<string[][]> {
-    return Promise.all(keywordGroups.map((keywords) => this.fetchSingle(keywords)));
+  async generate(queries: string[], options: SearchOptions): Promise<ImageResult[][]> {
+    return Promise.all(queries.map((query) => this.fetchSingle(query.trim(), options)));
   }
 
-  private async fetchSingle(keywords: string[]): Promise<string[]> {
-    const query = keywords.map((k) => k.trim()).filter((k) => k.length > 0).join(' ');
+  /** A failed report must not lose the card its picture: it is logged, not thrown. */
+  async reportUses(useUrls: string[]): Promise<void> {
+    await Promise.all(
+      useUrls.map(async (useUrl) => {
+        try {
+          const response = await fetch(useUrl, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
+          if (!response.ok) {
+            console.error(`Unsplash download tracking failed (${response.status}) for ${useUrl}`);
+          }
+        } catch (error: unknown) {
+          console.error(`Unsplash download tracking failed for ${useUrl}:`, error);
+        }
+      })
+    );
+  }
+
+  private async fetchSingle(query: string, options: SearchOptions): Promise<ImageResult[]> {
     if (query.length === 0) {
       return [];
     }
 
-    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=3`;
+    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=${Math.min(options.perQuery, 30)}`;
 
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Client-ID ${this.accessKey}`,
-        'Accept-Version': 'v1',
-      },
-    });
+    const response = await fetch(url, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -44,10 +77,33 @@ export class UnsplashImageAdapter implements IImageGenerator {
     }
 
     const data = (await response.json()) as UnsplashSearchResponse;
-    if (data.results && data.results.length > 0) {
-      return data.results.map(res => res.urls?.regular || res.urls?.small || '').filter(u => u.length > 0);
-    }
+    const photos = (data.results ?? []).filter((photo) => photo.urls?.regular);
 
-    return [];
+    return photos.map((photo) => ({
+      url: photo.urls.regular,
+      hotlink: true,
+      authorName: photo.user.name,
+      authorUrl: this.withReferral(photo.user.links.html),
+      pageUrl: this.withReferral(photo.links.html),
+      providerName: 'Unsplash',
+      providerUrl: this.withReferral('https://unsplash.com/'),
+      license: null,
+      description: photo.alt_description ?? photo.description ?? '',
+      useUrl: photo.links.download_location,
+    }));
+  }
+
+  private headers(): Record<string, string> {
+    return {
+      Authorization: `Client-ID ${this.accessKey}`,
+      'Accept-Version': 'v1',
+    };
+  }
+
+  private withReferral(link: string): string {
+    const url = new URL(link);
+    url.searchParams.set('utm_source', this.appName);
+    url.searchParams.set('utm_medium', 'referral');
+    return url.toString();
   }
 }

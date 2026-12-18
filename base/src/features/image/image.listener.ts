@@ -3,16 +3,14 @@ import { publishEvent } from '../event_bus/event_bus.service';
 import type { DefinitionImagesLoadedEvent } from '../event_bus/event_bus.type';
 import { enqueueFetchImages } from './image.queue';
 
-// 1. Trigger: As soon as a definition is added, enqueue background image generation
+// 1. Trigger: As soon as a definition is added, queue it for the next batch of image searches
 appEvents.on(Events.DEFINITION_ADDED, async (payload: DefinitionAddedPayload) => {
   try {
     await enqueueFetchImages(payload.userId, [
       {
         definitionId: payload.definitionId,
-        definitionText: payload.definitionText,
         username: payload.username,
         wordId: payload.wordId,
-        wordText: payload.wordText,
       },
     ]);
   } catch (error) {

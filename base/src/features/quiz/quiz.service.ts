@@ -1,5 +1,6 @@
 import type { Definition, DefinitionTranslation, Image, Word } from '@prisma/client';
 import { prisma } from '../../prisma';
+import { CREDITED_IMAGE } from '../image/image.type';
 
 export type QuizCardData = {
   word: Word;
@@ -44,7 +45,7 @@ export async function generateQuizCard(userId: number, dictionaryId: number, exc
       definitions: {
         include: {
           translation: true,
-          images: true
+          images: { where: CREDITED_IMAGE }
         }
       }
     }
@@ -73,7 +74,7 @@ export async function getNextDefinition(wordId: number, currentDefinitionId: num
     where: { id: wordId },
     include: {
       definitions: {
-        include: { translation: true, images: true }
+        include: { translation: true, images: { where: CREDITED_IMAGE } }
       }
     }
   });

@@ -18,6 +18,10 @@ describe('PexelsImageAdapter', () => {
       json: async () => ({
         photos: [
           {
+            url: 'https://www.pexels.com/photo/forest-123/',
+            photographer: 'Daria',
+            photographer_url: 'https://www.pexels.com/@daria',
+            alt: 'Pine forest in fog',
             src: {
               medium: 'https://images.pexels.com/photos/123/medium.jpg',
               large: 'https://images.pexels.com/photos/123/large.jpg',
@@ -27,11 +31,26 @@ describe('PexelsImageAdapter', () => {
       }),
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter('test_pexels_api_key');
-    const result = await adapter.generate([['forest', 'trees']]);
+    const adapter = new PexelsImageAdapter('test_pexels_api_key', 5000);
+    const result = await adapter.generate(['forest trees'], { perQuery: 3 });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(result).toEqual([['https://images.pexels.com/photos/123/medium.jpg']]);
+    expect(result).toEqual([
+      [
+        {
+          url: 'https://images.pexels.com/photos/123/medium.jpg',
+          hotlink: true,
+          authorName: 'Daria',
+          authorUrl: 'https://www.pexels.com/@daria',
+          pageUrl: 'https://www.pexels.com/photo/forest-123/',
+          providerName: 'Pexels',
+          providerUrl: 'https://www.pexels.com',
+          license: null,
+          description: 'Pine forest in fog',
+          useUrl: null,
+        },
+      ],
+    ]);
   });
 
   it('returns empty string if Pexels returns empty photos without fallback', async () => {
@@ -40,8 +59,8 @@ describe('PexelsImageAdapter', () => {
       json: async () => ({ photos: [] }),
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter('test_pexels_api_key');
-    const result = await adapter.generate([['randomunknownxyz']]);
+    const adapter = new PexelsImageAdapter('test_pexels_api_key', 5000);
+    const result = await adapter.generate(['randomunknownxyz'], { perQuery: 3 });
 
     expect(result).toEqual([[]]);
   });
@@ -50,8 +69,8 @@ describe('PexelsImageAdapter', () => {
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    const adapter = new PexelsImageAdapter('test_pexels_api_key');
-    const result = await adapter.generate([['   ', '']]);
+    const adapter = new PexelsImageAdapter('test_pexels_api_key', 5000);
+    const result = await adapter.generate(['    '], { perQuery: 3 });
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(result).toEqual([[]]);
@@ -64,7 +83,7 @@ describe('PexelsImageAdapter', () => {
       text: async () => 'Forbidden',
     } as unknown as Response);
 
-    const adapter = new PexelsImageAdapter('test_pexels_api_key');
-    await expect(adapter.generate([['ocean']])).rejects.toThrow('Pexels API error (403)');
+    const adapter = new PexelsImageAdapter('test_pexels_api_key', 5000);
+    await expect(adapter.generate(['ocean'], { perQuery: 3 })).rejects.toThrow('Pexels API error (403)');
   });
 });

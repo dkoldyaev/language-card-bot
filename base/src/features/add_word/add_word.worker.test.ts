@@ -92,17 +92,13 @@ describe('dictionaryWorker - add_word job handling', () => {
     expect(imageQueue.enqueueFetchImages).toHaveBeenCalledWith(5, [
       {
         definitionId: 101,
-        definitionText: 'a round edible fruit produced by an apple tree',
         username: 'john',
         wordId: 10,
-        wordText: 'apple',
       },
       {
         definitionId: 102,
-        definitionText: 'the tree that bears apple fruit',
         username: 'john',
         wordId: 10,
-        wordText: 'apple',
       },
     ]);
   });

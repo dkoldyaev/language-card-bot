@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +54,42 @@ describe('Quiz', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/quiz/start', { dictionaryId: 1 });
   });
 
-  it('renders random image and source attribution when definition has images', () => {
+  const credited = {
+    source: 'unsplash',
+    hosted: false,
+    authorName: 'Annie Spratt',
+    authorUrl: 'https://unsplash.com/@anniespratt?utm_source=language_cards&utm_medium=referral',
+    pageUrl: 'https://unsplash.com/photos/apple?utm_source=language_cards&utm_medium=referral',
+    providerName: 'Unsplash',
+    providerUrl: 'https://unsplash.com/?utm_source=language_cards&utm_medium=referral',
+    license: null,
+  };
+
+  it('renders the image with the credit Unsplash requires: photographer and Unsplash, both linked', () => {
+    useStore.setState({
+      quizCard: {
+        wordId: 1,
+        definition: {
+          id: 1,
+          text: 'A fruit',
+          translation: null,
+          images: [{ id: 10, url: 'https://images.site.com/apple.jpg', ...credited }],
+        },
+      },
+    });
+
+    renderQuiz();
+
+    const img = screen.getByRole('img', { name: 'A fruit' });
+    expect(img).toHaveAttribute('src', 'https://images.site.com/apple.jpg');
+    const credit = screen.getByTestId('image-credit');
+    expect(credit).toHaveTextContent('Photo by Annie Spratt on Unsplash');
+    expect(within(credit).getByRole('link', { name: 'Annie Spratt' })).toHaveAttribute('href', credited.authorUrl);
+    expect(within(credit).getByRole('link', { name: 'Unsplash' })).toHaveAttribute('href', credited.providerUrl);
+    expect(within(credit).getByRole('link', { name: 'Photo' })).toHaveAttribute('href', credited.pageUrl);
+  });
+
+  it('shows a picture that may not be hotlinked from the backend copy, with its licence-free Pixabay credit', () => {
     useStore.setState({
       quizCard: {
         wordId: 1,
@@ -63,18 +98,27 @@ describe('Quiz', () => {
           text: 'A fruit',
           translation: null,
           images: [
-            { id: 10, url: 'https://images.site.com/apple.jpg', source: 'unsplash' }
-          ]
-        }
-      }
+            {
+              ...credited,
+              id: 11,
+              url: 'https://pixabay.com/get/expired_640.jpg',
+              source: 'pixabay',
+              hosted: true,
+              authorName: 'pixel2013',
+              authorUrl: 'https://pixabay.com/users/pixel2013-2364555/',
+              pageUrl: 'https://pixabay.com/photos/apple-1/',
+              providerName: 'Pixabay',
+              providerUrl: 'https://pixabay.com/',
+            },
+          ],
+        },
+      },
     });
 
     renderQuiz();
 
-    const img = screen.getByRole('img', { name: 'A fruit' });
-    expect(img).toBeInTheDocument();
-    expect(img).toHaveAttribute('src', 'https://images.site.com/apple.jpg');
-    expect(screen.getByText(/Source: unsplash/i)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'A fruit' })).toHaveAttribute('src', `${import.meta.env.VITE_API_BASE_URL}/image/11/file`);
+    expect(screen.getByTestId('image-credit')).toHaveTextContent('Photo by pixel2013 on Pixabay');
   });
 
   it('renders card when quizCard is set', () => {

@@ -1,5 +1,6 @@
 import { UserFeature } from '@prisma/client';
 import { prisma } from '../../prisma';
+import { type CardImage, toCardImage } from '../image/image.type';
 
 /** CLI names for each feature, e.g. `npm run users:feature-enable 5 card-images`. */
 export const featureCommandNames = {
@@ -49,17 +50,11 @@ export function getFeatureFromCommandName(name: string): UserFeature | null {
   return Object.hasOwn(featureCommandNames, name) ? featureCommandNames[name as FeatureCommandName] : null;
 }
 
-export interface CardImage {
-  id: number;
-  url: string;
-  source: string;
-}
-
-/** Card images are only sent to users who have the CARD_IMAGES feature. */
+/** Card images are only sent to users who have the CARD_IMAGES feature, and only with their credit. */
 export function toCardImages(
-  images: ReadonlyArray<CardImage> | null | undefined,
+  images: ReadonlyArray<Parameters<typeof toCardImage>[0]> | null | undefined,
   features: Pick<UserFeatureFlags, 'cardImages'>
 ): CardImage[] {
   if (!features.cardImages || !images) return [];
-  return images.map((img) => ({ id: img.id, url: img.url, source: img.source }));
+  return images.map(toCardImage).filter((img): img is CardImage => img !== null);
 }

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import type { CardImage } from '../features/image/image.type';
 import type { LanguageCode } from '../types/language';
 
 export const appEvents = new EventEmitter();
@@ -51,7 +52,7 @@ export interface TranslationAddedPayload {
 
 export interface ImageAddedDefinitionItem {
   id: number;
-  images: { id: number; url: string; source: string }[];
+  images: CardImage[];
 }
 
 export interface ImageAddedPayload {

@@ -31,6 +31,24 @@ export const openApiSpec = {
       },
     },
     schemas: {
+      CardImage: {
+        type: 'object',
+        description:
+          'A card picture with the credit its provider requires (Unsplash, Pexels, Pixabay, Wikimedia Commons). When hosted is true the picture is served by GET /api/v1/image/{id}/file instead of url.',
+        properties: {
+          id: { type: 'number' },
+          url: { type: 'string' },
+          source: { type: 'string' },
+          hosted: { type: 'boolean' },
+          authorName: { type: 'string' },
+          authorUrl: { type: 'string', nullable: true },
+          pageUrl: { type: 'string' },
+          providerName: { type: 'string' },
+          providerUrl: { type: 'string' },
+          license: { type: 'string', nullable: true },
+        },
+        required: ['id', 'url', 'source', 'hosted', 'authorName', 'authorUrl', 'pageUrl', 'providerName', 'providerUrl', 'license'],
+      },
       ErrorResponse: {
         type: 'object',
         properties: {
@@ -347,14 +365,7 @@ export const openApiSpec = {
                   translation: { type: 'string', nullable: true },
                   images: {
                     type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        id: { type: 'number' },
-                        url: { type: 'string' },
-                        source: { type: 'string' },
-                      },
-                    },
+                    items: { $ref: '#/components/schemas/CardImage' },
                   },
                 },
               },
@@ -536,15 +547,7 @@ export const openApiSpec = {
                     id: { type: 'number' },
                     images: {
                       type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          id: { type: 'number' },
-                          url: { type: 'string' },
-                          source: { type: 'string' },
-                        },
-                        required: ['id', 'url', 'source'],
-                      },
+                      items: { $ref: '#/components/schemas/CardImage' },
                     },
                   },
                   required: ['id', 'images'],
@@ -571,14 +574,7 @@ export const openApiSpec = {
                   translation: { type: 'string', nullable: true },
                   images: {
                     type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        id: { type: 'number' },
-                        url: { type: 'string' },
-                        source: { type: 'string' },
-                      },
-                    },
+                    items: { $ref: '#/components/schemas/CardImage' },
                   },
                 },
                 required: ['id', 'text'],

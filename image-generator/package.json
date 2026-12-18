@@ -8,7 +8,7 @@
     "cli": "tsx src/scripts/test-image-generator.ts",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "test": "npm run test:ts && PORT=3004 IMAGE_GENERATOR_PROVIDER=mock MOCK_TIMEOUT=0 CACHE_URL=redis://localhost:6380/5 vitest run",
+    "test": "npm run test:ts && PORT=3004 IMAGE_GENERATOR_PROVIDERS=mock MOCK_TIMEOUT=0 PROVIDER_TIMEOUT_MS=10000 CACHE_URL=redis://localhost:6380/5 vitest run",
     "test:cli": "tsx src/scripts/test-image-generator.ts",
     "test:ts": "tsc --noEmit"
   },

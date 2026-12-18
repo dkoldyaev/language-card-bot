@@ -4,7 +4,7 @@ import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import ShuffleRoundedIcon from '@mui/icons-material/ShuffleRounded';
 import TranslateRoundedIcon from '@mui/icons-material/TranslateRounded';
 import { useEffect, useMemo, useState } from 'react';
-import apiClient from '../../../shared/api/client';
+import apiClient, { imageSrc } from '../../../shared/api/client';
 import { useTranslation } from '../../../shared/i18n';
 import { trackEvent } from '../../../shared/lib/analytics';
 import {
@@ -188,11 +188,11 @@ export default function QuizPlayground() {
           </Stack>
           {randomImage && (
             <CardImage
-              src={randomImage.url}
+              src={imageSrc(randomImage)}
               alt={quizCard.definition.text}
-              caption={t('quiz.imageSource', { source: randomImage.source })}
+              credit={randomImage}
               onOpen={() => setPreviewOpen(true)}
-              openLabel={t('quiz.viewImageAria', { source: randomImage.source })}
+              openLabel={t('quiz.viewImageAria', { source: randomImage.providerName })}
             />
           )}
           {shownTranslation && <Callout data-testid="quiz-translation">{t('quiz.translationPrefix', { text: shownTranslation })}</Callout>}
@@ -200,8 +200,9 @@ export default function QuizPlayground() {
       </AppCard>
 
       <ImageViewer
-        src={previewOpen && randomImage ? randomImage.url : null}
+        src={previewOpen && randomImage ? imageSrc(randomImage) : null}
         alt={quizCard.definition.text}
+        credit={randomImage}
         onClose={() => setPreviewOpen(false)}
         closeLabel={t('quiz.closeImagePreview')}
       />

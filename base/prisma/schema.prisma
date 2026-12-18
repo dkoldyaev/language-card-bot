@@ -213,15 +213,36 @@ model QuizAttempt {
   @@index([userId, wordId])
 }
 
+/// A found picture and the credit its provider's terms ask to show next to it.
+/// Rows saved before credits were kept have no pageUrl/author/provider and are never shown (see CREDITED_IMAGE).
 model Image {
-  id        Int      @id @default(autoincrement())
-  url       String   @unique
-  source    String
-  text      String
-  createdAt DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  /// The picture as the provider returned it; for hosted pictures only the copy in ImageFile is shown
+  url          String
+  source       String
+  text         String
+  /// True when the provider forbids permanent hotlinking (Pixabay) and the picture is served from ImageFile
+  hosted       Boolean
+  authorName   String?
+  authorUrl    String?
+  /// The picture's page at the provider; one row per picture
+  pageUrl      String?  @unique
+  providerName String?
+  providerUrl  String?
+  license      String?
+  createdAt    DateTime @default(now())
 
   definitions Definition[]
+  file        ImageFile?
 
   @@index([text])
   @@index([url])
+}
+
+/// Our own copy of a picture whose provider forbids permanent hotlinking.
+model ImageFile {
+  imageId     Int    @id
+  data        Bytes
+  contentType String
+  image       Image  @relation(fields: [imageId], references: [id], onDelete: Cascade)
 }

@@ -36,6 +36,7 @@ export * from './layout/PageHeader';
 export * from './layout/Section';
 export * from './layout/Stack';
 // Media
+export * from './media/ImageCredit';
 export * from './media/Thumbnail';
 // Navigation
 export * from './navigation/AppMenu';

@@ -294,7 +294,6 @@ const uk = {
   'quiz.emptyBenefit1': 'Додайте слова вручну в розділі "Словник"',
   'quiz.emptyBenefit2': 'Або виберіть готовий набір у розділі "Пресети"',
   'quiz.emptyBenefit3': 'Тренуйтеся за допомогою карток',
-  'quiz.imageSource': 'Джерело: {{source}}',
   'quiz.viewImageAria': 'Переглянути зображення (джерело: {{source}})',
   'quiz.closeImagePreview': 'Закрити перегляд',
   'quiz.goToDictionaryBtn': 'Перейти до Словника',
