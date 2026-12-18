@@ -116,7 +116,7 @@ Examples:
   npm run preset:create -- --language en --language fr --level B2 --word-count 50
   npm run preset:create -- --language es --preset-id 1 --words-count 20
   npm run preset:create -- --language en --level A2 --words-llm gemini:gemini-2.5-flash \
-    --filter-llm mistral:mistral-large-latest --translator-app llm --translator-llm gemini:gemini-2.5-pro
+    --filter-llm mistral:mistral-small-2603 --translator-app llm --translator-llm gemini:gemini-2.5-pro
   npm run preset:create -- --language en --level B1 --translation-language ru,es \
     --single-request --dictionary-llm gemini:gemini-2.5-pro --word-count 30
 `);

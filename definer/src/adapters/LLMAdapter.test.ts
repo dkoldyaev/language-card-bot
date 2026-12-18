@@ -44,7 +44,7 @@ describe('LLMAdapter', () => {
 
     const adapter = new LLMAdapter({
       provider: 'mistral',
-      model: 'mistral-large-latest',
+      model: 'mistral-small-2603',
       llmServiceUrl: 'http://llm:3003/api/v1/generate',
     });
 
@@ -113,7 +113,7 @@ describe('LLMAdapter', () => {
 
     const adapter = new LLMAdapter({
       provider: 'mistral',
-      model: 'mistral-large-latest',
+      model: 'mistral-small-2603',
       llmServiceUrl: 'http://llm:3003/api/v1/generate',
     });
 
@@ -169,7 +169,7 @@ describe('LLMAdapter', () => {
 
     const adapter = new LLMAdapter({
       provider: 'mistral',
-      model: 'mistral-large-latest',
+      model: 'mistral-small-2603',
       llmServiceUrl: 'http://llm:3003/api/v1/generate',
     });
 

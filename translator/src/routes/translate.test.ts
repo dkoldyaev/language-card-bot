@@ -127,7 +127,7 @@ describe('POST /api/v1/translate', () => {
     vi.mocked(redisClient.mget).mockImplementation(async (keys: string[]) => keys.map(() => null));
     const llmMock: ITranslator = { translate: vi.fn().mockResolvedValue(['Кошка']) };
     vi.mocked(TranslatorFactory.getTranslator).mockReturnValue(llmMock);
-    const llm = { provider: 'mistral', model: 'mistral-large-latest' };
+    const llm = { provider: 'mistral', model: 'mistral-small-2603' };
 
     const response = await request(app)
       .post('/api/v1/translate')
@@ -136,6 +136,6 @@ describe('POST /api/v1/translate', () => {
     expect(response.status).toBe(200);
     expect(response.body.translations).toEqual(['Кошка']);
     expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('llm', llm);
-    expect(redisClient.mget).toHaveBeenCalledWith(['translator:llm:mistral:mistral-large-latest:en:ru:Cat']);
+    expect(redisClient.mget).toHaveBeenCalledWith(['translator:llm:mistral:mistral-small-2603:en:ru:Cat']);
   });
 });
