@@ -32,7 +32,7 @@ export default function QuizPage() {
 
   if (isDictionaryLoading) {
     return (
-      <PageContainer size="narrow">
+      <PageContainer>
         <LoadingState size="page" />
       </PageContainer>
     );
@@ -40,7 +40,7 @@ export default function QuizPage() {
 
   if (dictionary.length === 0) {
     return (
-      <PageContainer size="default">
+      <PageContainer>
         <QuizEmptyState />
       </PageContainer>
     );
@@ -48,7 +48,7 @@ export default function QuizPage() {
 
   if (startError) {
     return (
-      <PageContainer size="default">
+      <PageContainer>
         <QuizEmptyState />
       </PageContainer>
     );
@@ -56,14 +56,14 @@ export default function QuizPage() {
 
   if (!quizCard) {
     return (
-      <PageContainer size="narrow">
+      <PageContainer>
         <LoadingState size="page" />
       </PageContainer>
     );
   }
 
   return (
-    <PageContainer size="narrow">
+    <PageContainer>
       <QuizPlayground />
     </PageContainer>
   );

@@ -14,8 +14,8 @@ import {
 } from '../index';
 
 describe('shared/ui component library', () => {
-  it('renders PageContainer with children and custom size', () => {
-    render(<PageContainer size="narrow"><div>Page Content</div></PageContainer>);
+  it('renders PageContainer with children', () => {
+    render(<PageContainer><div>Page Content</div></PageContainer>);
     expect(screen.getByText('Page Content')).toBeInTheDocument();
   });
 

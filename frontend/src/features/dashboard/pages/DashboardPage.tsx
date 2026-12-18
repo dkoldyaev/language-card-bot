@@ -108,7 +108,7 @@ export default function Dashboard() {
   };
 
   return (
-    <PageContainer size="default">
+    <PageContainer>
       <PageHeader
         overline={t('dashboard.overline')}
         title={profile && !profile.isAnonymous ? t('dashboard.welcomeUser', { name: profile.username }) : t('dashboard.welcomeGuest')}

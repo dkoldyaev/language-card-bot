@@ -22,8 +22,8 @@ export interface SplitHeroCardProps {
 /** A screen-wide invitation: a dark panel with the idea, and the text with its one action. */
 export function SplitHeroCard({ panel, eyebrow, title, description, checklist, children, ...rest }: SplitHeroCardProps) {
   return (
-    <Box className="animate-fade-in" sx={{ minHeight: { xs: 'auto', md: '62vh' }, display: 'flex', alignItems: 'center' }} {...rest}>
-      <AppCard padding="none" clip maxWidth="content">
+    <Box className="animate-fade-in" sx={{ minHeight: { xs: 'auto', md: '62vh' }, display: 'flex', flexDirection: 'column', justifyContent: 'center' }} {...rest}>
+      <AppCard padding="none" clip>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '0.8fr 1.2fr' } }}>
           <Box
             sx={{

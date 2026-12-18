@@ -37,7 +37,7 @@ export default function LegacyDataRecovery({ createAnonymousSession, completeLeg
 
   return (
     <CenteredScreen>
-      <AppCard maxWidth="form" padding="spacious">
+      <AppCard padding="spacious">
         <Stack gap="md">
           <Heading size="card" as="h1">
             {t('auth.recoveryTitle')}

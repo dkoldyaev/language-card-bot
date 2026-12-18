@@ -241,7 +241,7 @@ function AuthContent({ isTestAuth }: { isTestAuth: boolean }) {
           </Stack>
         </Stack>
 
-        <AppCard maxWidth="form" padding="spacious">
+        <AppCard padding="spacious">
           <Stack gap="lg">
             {isTestAuth ? (
               <>

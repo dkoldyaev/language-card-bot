@@ -73,7 +73,14 @@ export function VisuallyHidden({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A whole screen with one thing in its middle: a start error, a recovery step, the sign-in form. */
+/**
+ * A whole screen with one column in its middle, as wide as a form: a start error, a recovery
+ * step, the sign-in form. Everything in it, a header row included, shares that width.
+ */
 export function CenteredScreen({ children }: { children: React.ReactNode }) {
-  return <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>{children}</Box>;
+  return (
+    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>
+      <Box sx={{ width: '100%', maxWidth: 480 }}>{children}</Box>
+    </Box>
+  );
 }

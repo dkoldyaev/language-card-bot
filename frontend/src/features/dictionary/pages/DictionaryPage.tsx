@@ -94,7 +94,7 @@ export default function DictionaryPage() {
   };
 
   return (
-    <PageContainer size="default">
+    <PageContainer>
       <Stack as="header" gap="xs">
         <Stack direction="row" gap="sm" align="center" wrap>
           <Text variant="eyebrow" tone="secondary">

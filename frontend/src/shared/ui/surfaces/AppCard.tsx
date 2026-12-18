@@ -27,8 +27,6 @@ export interface AppCardProps {
   dimmed?: boolean;
   /** Clips content (an image) to the rounded corners. */
   clip?: boolean;
-  /** A centred card no wider than this, e.g. a form or an empty state. */
-  maxWidth?: 'form' | 'content';
   as?: React.ElementType;
   onClick?: () => void;
   id?: string;
@@ -47,8 +45,6 @@ const PADDING = {
 } as const;
 
 const ACCENT = { primary: 'primary.main', success: 'success.main', warning: 'warning.main', danger: 'error.main' } as const;
-
-const MAX_WIDTH = { form: 480, content: 880 } as const;
 
 const shadow = (level: 'low' | 'high') => (th: Theme) =>
   th.palette.mode === 'dark'
@@ -92,7 +88,6 @@ export const AppCard: React.FC<AppCardProps> = ({
   fillHeight,
   dimmed,
   clip,
-  maxWidth,
   as,
   children,
   ...props
@@ -110,9 +105,6 @@ export const AppCard: React.FC<AppCardProps> = ({
         height: fillHeight ? '100%' : undefined,
         opacity: dimmed ? 0.55 : undefined,
         overflow: clip || accent ? 'hidden' : undefined,
-        width: maxWidth ? '100%' : undefined,
-        maxWidth: maxWidth ? MAX_WIDTH[maxWidth] : undefined,
-        mx: maxWidth ? 'auto' : undefined,
         cursor: props.onClick ? 'pointer' : undefined,
         ...(accent
           ? { '&::before': { content: '""', position: 'absolute', inset: '0 auto 0 0', width: 6, backgroundColor: ACCENT[accent] } }

@@ -278,7 +278,7 @@ export default function PresetsPage() {
   };
 
   return (
-    <PageContainer size="wide">
+    <PageContainer>
       <PageHeader
         title={t('presets.catalogTitle')}
         subtitle={t('presets.catalogDesc')}

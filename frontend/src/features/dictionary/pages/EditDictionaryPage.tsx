@@ -12,7 +12,7 @@ export default function EditDictionaryPage() {
   }
 
   return (
-    <PageContainer size="default">
+    <PageContainer>
       <AppButton variant="link" startIcon={<ArrowBackIcon />} to={`/${locale}/dictionary/${dictId}`}>
         {t('nav.dictionary')}
       </AppButton>

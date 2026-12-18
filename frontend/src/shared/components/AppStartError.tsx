@@ -7,7 +7,7 @@ export default function AppStartError({ onRetry }: { onRetry: () => void }) {
 
   return (
     <CenteredScreen>
-      <AppCard maxWidth="form" padding="spacious" role="alert">
+      <AppCard padding="spacious" role="alert">
         <Stack gap="md" align="center">
           <Heading size="card" as="h1" align="center">
             {t('app.startErrorTitle')}
