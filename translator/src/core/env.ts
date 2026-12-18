@@ -26,6 +26,10 @@ const envSchema = z.object({
   LLM_PROVIDER: appSpecific(z.enum(['mistral', 'gemini', 'mock'])),
   LLM_MODEL: appSpecific(z.string()),
   MOCK_TIMEOUT: appSpecific(z.string().regex(/^\d+$/).transform(Number)),
+  // Batch endpoint of the LLM service and how often a running job is checked: needed only by
+  // requests in batch mode (llmMode "batch"), whatever the app
+  LLM_BATCHES_URL: appSpecific(z.string()),
+  LLM_BATCH_POLL_INTERVAL_MS: appSpecific(z.string().regex(/^\d+$/).transform(Number)),
 });
 
 type Env = z.infer<typeof envSchema>;

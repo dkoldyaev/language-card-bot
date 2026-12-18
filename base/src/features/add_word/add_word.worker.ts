@@ -128,7 +128,7 @@ export const dictionaryWorker = new Worker('dictionaryQueue', async (job: Job) =
       texts: defsToTranslate.map((d) => d.text),
       sourceLanguage: LanguageCodeSchema.parse(srcLang),
       targetLanguage: LanguageCodeSchema.parse(tgtLang),
-      translator: { app: env.TRANSLATOR_APP_TYPE, llm: null },
+      translator: { app: env.TRANSLATOR_APP_TYPE, llm: null, llmMode: 'standard' },
     });
 
     // Save translations (batch upsert via transaction)
@@ -166,6 +166,7 @@ async function fetchAndSaveDefinitions(wordId: number, wordText: string, languag
   const [definitions] = await defineTexts([wordText], LanguageCodeSchema.parse(language), {
     app: env.DEFINER_APP_TYPE,
     llm: null,
+    llmMode: 'standard',
   });
 
   if (definitions.length === 0) {

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { directLlm } from '../core/llm_client';
 import { LLMAdapter } from './LLMAdapter';
+
+const options = { llm: { provider: 'mock' as const, model: 'test-model' }, ask: directLlm('http://llm:3003/api/v1/generate', 'standard') };
 
 describe('LLMAdapter', () => {
   beforeEach(() => {
@@ -22,11 +25,7 @@ describe('LLMAdapter', () => {
     };
     vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
 
-    const adapter = new LLMAdapter({
-      provider: 'mock',
-      model: 'test-model',
-      llmServiceUrl: 'http://llm:3003/api/v1/generate',
-    });
+    const adapter = new LLMAdapter(options);
 
     const result = await adapter.translate(['Cat', 'Dog'], 'en', 'ru');
 
@@ -57,17 +56,13 @@ describe('LLMAdapter', () => {
       json: vi.fn().mockResolvedValue({ data: { translations: ['Кот'] } }),
     } as unknown as Response);
 
-    const adapter = new LLMAdapter({ provider: 'mock', model: 'test-model', llmServiceUrl: 'http://llm:3003/api/v1/generate' });
+    const adapter = new LLMAdapter(options);
 
     await expect(adapter.translate(['Cat', 'Dog'], 'en', 'ru')).rejects.toThrow('LLM returned 1 translation(s) for 2 text(s)');
   });
 
   it('should return empty array for empty input', async () => {
-    const adapter = new LLMAdapter({
-      provider: 'mock',
-      model: 'test-model',
-      llmServiceUrl: 'http://llm:3003/api/v1/generate',
-    });
+    const adapter = new LLMAdapter(options);
 
     const result = await adapter.translate([], 'en', 'ru');
     expect(result).toEqual([]);
@@ -82,11 +77,7 @@ describe('LLMAdapter', () => {
     };
     vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
 
-    const adapter = new LLMAdapter({
-      provider: 'mock',
-      model: 'test-model',
-      llmServiceUrl: 'http://llm:3003/api/v1/generate',
-    });
+    const adapter = new LLMAdapter(options);
 
     await expect(adapter.translate(['Cat'], 'en', 'ru')).rejects.toThrow(
       'LLM service error (500): Internal Error'

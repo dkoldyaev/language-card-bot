@@ -5,6 +5,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 import { env } from '../core/env';
+import type { LlmMode } from '../core/llm_client';
 import { fetchImagesFromGenerator, type ImageProvider } from '../features/image/image.service';
 import {
   type FoundImage,
@@ -26,6 +27,10 @@ import {
 
 function usage(): never {
   console.error(`Usage: npm run image:eval -- --ids <id,...> [options]
+  --batch                  Ask the writer, check and review through provider batch jobs (half price,
+                           each may take up to ~24 h) and wait for them
+  --no-flex                Ask Gemini at the standard tier. By default Gemini passes use Flex
+                           inference: half price, minutes per request. Mistral has no Flex
   --max-words <n>          Words per search (default 3)
   --max-queries <n>        Searches per meaning (default 2)
   --no-scenes              Actions and feelings get no photo
@@ -35,9 +40,9 @@ function usage(): never {
   --no-retry               The review does not write new searches
   --object-provider <p>    Bank for object photos (default pixabay)
   --scene-provider <p>     Bank for scene photos (default pixabay)
-  --batch <n>              Meanings per LLM call (default 20)
-  --model <m>              Mistral model of the writer and the check (default LLM_MODEL)
-  --review-model <m>       Mistral model of the review (default LLM_MODEL)`);
+  --meanings-per-call <n>  Meanings per LLM call (default 20)
+  --model <m>              Model of the writer and the check, of LLM_PROVIDER (default LLM_MODEL)
+  --review-model <m>       Model of the review, of LLM_PROVIDER (default LLM_MODEL)`);
   process.exit(1);
 }
 
@@ -50,7 +55,8 @@ interface Options {
   check: boolean;
   perQuery: number;
   providers: Record<Exclude<PhotoKind, 'none'>, ImageProvider>;
-  batch: number;
+  meaningsPerCall: number;
+  mode: LlmMode;
   model: string;
   reviewModel: string;
 }
@@ -64,7 +70,8 @@ function parse(): Options {
     check: true,
     perQuery: 10,
     providers: { object: 'pixabay', scene: 'pixabay' },
-    batch: 20,
+    meaningsPerCall: 20,
+    mode: 'flex',
     model: env.LLM_MODEL,
     reviewModel: env.LLM_MODEL,
   };
@@ -85,12 +92,18 @@ function parse(): Options {
     else if (arg === '--no-retry' && o.review) o.review.retry = false;
     else if (arg === '--object-provider') o.providers.object = provider(next());
     else if (arg === '--scene-provider') o.providers.scene = provider(next());
-    else if (arg === '--batch') o.batch = Number(next());
+    else if (arg === '--meanings-per-call') o.meaningsPerCall = Number(next());
+    else if (arg === '--batch') o.mode = 'batch';
+    else if (arg === '--no-flex' && o.mode !== 'batch') o.mode = 'standard';
     else if (arg === '--model') o.model = next();
     else if (arg === '--review-model') o.reviewModel = next();
     else usage();
   }
   if (o.ids.length === 0 || o.ids.some((id) => !Number.isInteger(id))) usage();
+  if (!Number.isInteger(o.meaningsPerCall) || o.meaningsPerCall < 1) usage();
+  if (o.mode === 'flex' && env.LLM_PROVIDER === 'mistral') {
+    console.error('Mistral has no Flex inference: the passes run at the standard tier and price.');
+  }
   return o;
 }
 
@@ -152,15 +165,15 @@ async function main() {
 
   // Batches of meanings, the way the queue makes them
   const ids = targetIdsOf(allWords);
-  for (let start = 0; start < ids.length; start += o.batch) {
-    const chunk = new Set(ids.slice(start, start + o.batch));
+  for (let start = 0; start < ids.length; start += o.meaningsPerCall) {
+    const chunk = new Set(ids.slice(start, start + o.meaningsPerCall));
     const words = allWords
       .map((w) => ({ ...w, targetIds: w.targetIds.filter((id) => chunk.has(id)) }))
       .filter((w) => w.targetIds.length > 0);
 
     const { plan, writer } = await planImageQueries(words, o.query, {
       check: o.check,
-      llm: { provider: env.LLM_PROVIDER, model: o.model },
+      llm: { provider: env.LLM_PROVIDER, model: o.model, mode: o.mode },
     });
 
     const items: ReviewItem[] = [];
@@ -191,7 +204,7 @@ async function main() {
     }
 
     if (o.review && items.length > 0) {
-      const reviewLlm = { provider: env.LLM_PROVIDER, model: o.reviewModel };
+      const reviewLlm = { provider: env.LLM_PROVIDER, model: o.reviewModel, mode: o.mode };
       const { reviewed, answer } = await reviewFoundImages(words, items, o.review, o.query, reviewLlm);
       const retryItems: ReviewItem[] = [];
       for (const item of items) {

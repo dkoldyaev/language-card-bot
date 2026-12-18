@@ -41,6 +41,7 @@ describe('POST /api/v1/translate', () => {
         texts: ['Hello world'],
         translatorApp: 'mock',
         llm: null,
+        llmMode: 'standard',
       });
 
     expect(response.status).toBe(400);
@@ -57,6 +58,7 @@ describe('POST /api/v1/translate', () => {
         texts: [],
         translatorApp: 'mock',
         llm: null,
+        llmMode: 'standard',
       });
 
     expect(response.status).toBe(400);
@@ -77,6 +79,7 @@ describe('POST /api/v1/translate', () => {
         texts: ['Cat', 'Dog'],
         translatorApp: 'mock',
         llm: null,
+        llmMode: 'standard',
       });
 
     expect(response.status).toBe(200);
@@ -84,7 +87,7 @@ describe('POST /api/v1/translate', () => {
       translations: ['[MOCK: en -> ru] Cat', '[MOCK: en -> ru] Dog'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock', null);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('mock', null, 'standard');
     expect(mockTranslator.translate).toHaveBeenCalledWith(['Cat', 'Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(2);
@@ -109,6 +112,7 @@ describe('POST /api/v1/translate', () => {
         texts: ['Cat', 'Dog'],
         translatorApp: 'googletranslate',
         llm: null,
+        llmMode: 'standard',
       });
 
     expect(response.status).toBe(200);
@@ -116,7 +120,7 @@ describe('POST /api/v1/translate', () => {
       translations: ['Кот', 'Собака'],
     });
 
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate', null);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('googletranslate', null, 'standard');
     expect(googleMock.translate).toHaveBeenCalledWith(['Dog'], 'en', 'ru');
     expect(redisClient.mget).toHaveBeenCalledTimes(1);
     expect(mockPipeline.set).toHaveBeenCalledTimes(1);
@@ -131,11 +135,11 @@ describe('POST /api/v1/translate', () => {
 
     const response = await request(app)
       .post('/api/v1/translate')
-      .send({ sourceLanguage: 'en', targetLanguage: 'ru', texts: ['Cat'], translatorApp: 'llm', llm });
+      .send({ sourceLanguage: 'en', targetLanguage: 'ru', texts: ['Cat'], translatorApp: 'llm', llm, llmMode: 'batch' });
 
     expect(response.status).toBe(200);
     expect(response.body.translations).toEqual(['Кошка']);
-    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('llm', llm);
+    expect(TranslatorFactory.getTranslator).toHaveBeenCalledWith('llm', llm, 'batch');
     expect(redisClient.mget).toHaveBeenCalledWith(['translator:llm:mistral:mistral-small-2603:en:ru:Cat']);
   });
 });

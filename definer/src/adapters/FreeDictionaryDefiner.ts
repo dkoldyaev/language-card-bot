@@ -1,5 +1,6 @@
+import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
-import type { DefinitionItem, IDefiner, LlmOverride } from '../core/IDefiner';
+import type { DefinitionItem, IDefiner, LlmMode, LlmOverride } from '../core/IDefiner';
 import type { AskLlm } from '../core/llm_client';
 import type { LanguageCode } from '../types/language';
 import { CEFR_LEVELS } from './LLMAdapter';
@@ -31,6 +32,8 @@ export interface FreeDictionaryDefinerOptions {
   llmModel: string;
   /** Passed to the Translator when English definitions are translated; null = Translator's env LLM. */
   translatorLlm: LlmOverride | null;
+  /** How the Translator asks its LLM; the same mode as `ask`. */
+  llmMode: LlmMode;
   /** Sends the levels request to the LLM. */
   ask: AskLlm;
 }
@@ -57,6 +60,12 @@ export type FreeDictionarySense = {
   tags: string[];
 }
 
+/**
+ * In batch mode the Translator answers only when its batch job finishes, which may take hours:
+ * longer than fetch waits for response headers by default.
+ */
+const batchTranslatorAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+
 export class FreeDictionaryDefiner implements IDefiner {
   private translatorApiUrl: string;
   private translatorAppType: 'googletranslate' | 'mock' | 'laratranslate' | 'llm' | 'mistral' | 'gemini';
@@ -64,6 +73,7 @@ export class FreeDictionaryDefiner implements IDefiner {
   private llmProvider: 'mistral' | 'gemini' | 'mock';
   private llmModel: string;
   private translatorLlm: LlmOverride | null;
+  private llmMode: LlmMode;
 
   constructor(options: FreeDictionaryDefinerOptions) {
     this.translatorApiUrl = options.translatorApiUrl;
@@ -72,6 +82,7 @@ export class FreeDictionaryDefiner implements IDefiner {
     this.llmProvider = options.llmProvider;
     this.llmModel = options.llmModel;
     this.translatorLlm = options.translatorLlm;
+    this.llmMode = options.llmMode;
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
@@ -135,7 +146,7 @@ export class FreeDictionaryDefiner implements IDefiner {
     // If language is not English, translate them in a single batch via Translator
     const normalizedLang = language.trim().toLowerCase();
     if (normalizedLang !== 'en' && !normalizedLang.startsWith('en-')) {
-      const transResponse = await fetch(this.translatorApiUrl, {
+      const request = {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -146,8 +157,13 @@ export class FreeDictionaryDefiner implements IDefiner {
           texts: flatDefs.map((d) => d.text),
           translatorApp: this.translatorAppType,
           llm: this.translatorLlm,
+          llmMode: this.llmMode,
         }),
-      });
+      };
+      const transResponse =
+        this.llmMode === 'batch'
+          ? await undiciFetch(this.translatorApiUrl, { ...request, dispatcher: batchTranslatorAgent })
+          : await fetch(this.translatorApiUrl, request);
 
       if (!transResponse.ok) {
         const errorText = await transResponse.text();

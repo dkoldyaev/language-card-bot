@@ -8,7 +8,8 @@ const definerOptions = {
   llmProvider: 'mistral',
   llmModel: 'open-mistral-nemo',
   translatorLlm: null,
-  ask: directLlm('http://llm:3003/api/v1/generate'),
+  llmMode: 'standard',
+  ask: directLlm('http://llm:3003/api/v1/generate', 'standard'),
 } as const;
 
 describe('FreeDictionaryDefiner', () => {
@@ -178,6 +179,7 @@ describe('FreeDictionaryDefiner', () => {
       'A loyal pet',
     ]);
     expect(parsedBody.translatorApp).toBe('mock');
+    expect(parsedBody.llmMode).toBe('standard');
 
     // Check LLM levels call
     const [llmUrl, llmOptions] = mockFetch.mock.calls[2];

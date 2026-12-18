@@ -76,7 +76,8 @@ export const presetWorker = new Worker<PresetQueueJobData>(
 
     const data = job.data as GeneratePresetJobData;
 
-    if (data.batch) {
+    // Single-request batch generation runs as a persistent task; pipeline batch generation runs here
+    if (data.batch && data.singleRequest) {
       const task = await createAndEnqueuePresetBatchTask(data, log);
       return { taskId: task.id };
     }
@@ -102,7 +103,7 @@ export const presetWorker = new Worker<PresetQueueJobData>(
       services: data.services,
       definitions: data.definitions,
       flex: data.flex,
-      batch: false,
+      batch: data.batch === true,
       onProgress: log,
     });
 

@@ -76,6 +76,7 @@ describe('POST /api/v1/define', () => {
         language: 'en',
         definerApp: 'mock',
         llm: null,
+        llmMode: 'standard',
       });
       
     expect(res.status).toBe(200);
@@ -96,7 +97,7 @@ describe('POST /api/v1/define', () => {
       },
     ]]);
     
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock', null);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mock', null, 'standard');
     expect(mockDefiner.defineBatch).toHaveBeenCalledWith(['hello'], 'en');
   });
 
@@ -131,6 +132,7 @@ describe('POST /api/v1/define', () => {
         language: 'en',
         definerApp: 'mock',
         llm: null,
+        llmMode: 'standard',
       });
 
     expect(res.status).toBe(200);
@@ -164,6 +166,7 @@ describe('POST /api/v1/define', () => {
         language: 'fr',
         definerApp: 'mistral',
         llm: null,
+        llmMode: 'standard',
       });
       
     expect(res.status).toBe(200);
@@ -171,7 +174,7 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0][0].text).toBe('Mistral Definition 1');
     expect(res.body.definitions[0][0].levels).toEqual(['C1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral', null);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('mistral', null, 'standard');
     expect(mistralMock.defineBatch).toHaveBeenCalledWith(['bonjour'], 'fr');
   });
 
@@ -198,6 +201,7 @@ describe('POST /api/v1/define', () => {
         language: 'es',
         definerApp: 'gemini',
         llm: null,
+        llmMode: 'standard',
       });
       
     expect(res.status).toBe(200);
@@ -205,7 +209,7 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0][0].text).toBe('Gemini Definition 1');
     expect(res.body.definitions[0][0].partOfSpeech).toBe('adjective');
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini', null);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('gemini', null, 'standard');
     expect(geminiMock.defineBatch).toHaveBeenCalledWith(['hola'], 'es');
   });
 
@@ -232,6 +236,7 @@ describe('POST /api/v1/define', () => {
         language: 'it',
         definerApp: 'llm',
         llm: null,
+        llmMode: 'standard',
       });
       
     expect(res.status).toBe(200);
@@ -239,7 +244,7 @@ describe('POST /api/v1/define', () => {
     expect(res.body.definitions[0][0].text).toBe('LLM Definition 1');
     expect(res.body.definitions[0][0].levels).toEqual(['A1']);
 
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', null);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', null, 'standard');
     expect(llmMock.defineBatch).toHaveBeenCalledWith(['ciao'], 'it');
   });
 
@@ -253,10 +258,10 @@ describe('POST /api/v1/define', () => {
 
     const res = await request(app)
       .post('/api/v1/define')
-      .send({ language: 'en', texts: ['apple'], definerApp: 'llm', llm });
+      .send({ language: 'en', texts: ['apple'], definerApp: 'llm', llm, llmMode: 'batch' });
 
     expect(res.status).toBe(200);
-    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', llm);
+    expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', llm, 'batch');
     expect(mockPipeline.set).toHaveBeenCalledWith(
       'definer:v2:llm:gemini:gemini-2.5-pro:en:apple',
       expect.any(String),
@@ -284,7 +289,7 @@ describe('POST /api/v1/define', () => {
     };
     vi.mocked(DefinerFactory.getDefiner).mockReturnValue(mockDefiner);
 
-    const res = await request(app).post('/api/v1/define').send({ language: 'en', texts: ['apple'], definerApp: 'mock', llm: null });
+    const res = await request(app).post('/api/v1/define').send({ language: 'en', texts: ['apple'], definerApp: 'mock', llm: null, llmMode: 'standard' });
 
     expect(res.body.definitions).toEqual([[{ text: 'Fresh', partOfSpeech: null, tags: [], levels: [] }]]);
   });

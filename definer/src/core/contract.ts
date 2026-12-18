@@ -17,6 +17,9 @@ export const DefineRequestSchema = z.strictObject({
   texts: z.array(z.string().min(1)).min(1),
   definerApp: z.enum(['mistral', 'gemini', 'mock', 'freedictionary', 'llm'] as const),
   llm: LlmOverrideSchema.nullable(),
+  // How the LLM is asked: "standard", "flex" (Gemini Flex: half price, minutes of latency; other
+  // providers run at standard) or "batch" (provider batch jobs; the answer comes when they finish)
+  llmMode: z.enum(['standard', 'flex', 'batch'] as const),
 });
 
 /** One definition, as the Definer answers it; matches `DefinitionItem`. */

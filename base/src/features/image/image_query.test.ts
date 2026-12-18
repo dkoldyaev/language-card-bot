@@ -41,7 +41,7 @@ const BANK: WordMeanings = {
   targetIds: [1, 2],
 };
 
-const LLM: PassModel = { provider: 'mock', model: 'mock' };
+const LLM: PassModel = { provider: 'mock', model: 'mock', mode: 'standard' };
 const PLAN_OPTIONS = { check: true, llm: LLM };
 
 function photo(description: string, query = 'river bank'): FoundImage {

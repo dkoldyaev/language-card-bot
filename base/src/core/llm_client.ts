@@ -14,6 +14,20 @@ export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 /** "flex": Gemini Flex inference — half price, minutes of latency. Other providers have no Flex. */
 export type ServiceTier = 'standard' | 'flex';
 
+/**
+ * How the Definer or Translator asks its LLM: "standard" answers right away; "flex" uses Gemini
+ * Flex inference (half price, minutes of latency; other providers run at standard); "batch" goes
+ * through the provider's Batch API (half price, may take up to ~24 h), and the caller waits for it.
+ */
+export type LlmMode = 'standard' | 'flex' | 'batch';
+
+/**
+ * For calls to the Definer and Translator in flex and batch modes: they answer only when their
+ * Flex requests or batch jobs finish, which may take hours, while fetch gives up after 5 minutes
+ * without response headers.
+ */
+export const noTimeoutAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+
 export interface LlmTarget {
   provider: LlmProvider;
   model: string;

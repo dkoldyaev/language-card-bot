@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { env } from '../../core/env';
-import { generateStructured, type LlmRequest, toStrictJsonSchema } from '../../core/llm_client';
+import { generateStructuredInBatch } from '../../core/llm_batch';
+import { generateStructured, type LlmMode, type LlmRequest, toStrictJsonSchema } from '../../core/llm_client';
 import { prisma } from '../../prisma';
 import type { GeneratedImage } from './image.type';
 
@@ -427,13 +428,22 @@ export function reviewRequest(
   };
 }
 
-/** The model a pass runs on. */
+/** The model a pass runs on, and how it is asked (Flex applies to Gemini only). */
 export interface PassModel {
   provider: typeof env.LLM_PROVIDER;
   model: string;
+  mode: LlmMode;
 }
 
-const target = (llm: PassModel) => ({ ...llm, serviceTier: 'standard' as const });
+/** One pass: a direct call at the pass's tier, or a request of a provider batch job in batch mode. */
+function askPass<T extends z.ZodType>(schema: T, prompt: string, llm: PassModel): Promise<z.output<T>> {
+  const target = { provider: llm.provider, model: llm.model };
+  if (llm.mode === 'batch') return generateStructuredInBatch(schema, prompt, target);
+  return generateStructured(schema, prompt, {
+    ...target,
+    serviceTier: llm.mode === 'flex' && llm.provider === 'gemini' ? 'flex' : 'standard',
+  });
+}
 
 export interface PlannedQueries {
   /** Final kind and searches per meaning; no searches when no photo can show it. */
@@ -442,13 +452,13 @@ export interface PlannedQueries {
   check: CheckAnswer | null;
 }
 
-/** The writer and the check as direct LLM calls: one call per pass for the whole batch. */
+/** The writer and the check: one LLM call per pass for the whole batch. */
 export async function planImageQueries(
   words: WordMeanings[],
   settings: QuerySettings,
   options: { check: boolean; llm: PassModel }
 ): Promise<PlannedQueries> {
-  const writer = await generateStructured(WriterAnswerSchema, buildWriterPrompt(words, settings), target(options.llm));
+  const writer = await askPass(WriterAnswerSchema, buildWriterPrompt(words, settings), options.llm);
   const plan = readWriterAnswer(words, writer, settings);
 
   const toCheck = wordsToCheck(words, plan);
@@ -456,11 +466,11 @@ export async function planImageQueries(
     return { plan, writer, check: null };
   }
 
-  const check = await generateStructured(CheckAnswerSchema, buildCheckPrompt(toCheck, plan, settings), target(options.llm));
+  const check = await askPass(CheckAnswerSchema, buildCheckPrompt(toCheck, plan, settings), options.llm);
   return { plan: readCheckAnswer(toCheck, plan, check, settings), writer, check };
 }
 
-/** The review as one direct LLM call for the whole batch. */
+/** The review as one LLM call for the whole batch. */
 export async function reviewFoundImages(
   words: WordMeanings[],
   items: ReviewItem[],
@@ -469,6 +479,6 @@ export async function reviewFoundImages(
   llm: PassModel
 ): Promise<{ reviewed: Record<number, ReviewedMeaning>; answer: ReviewAnswer }> {
   const { prompt } = reviewRequest(words, items, settings, querySettings);
-  const answer = await generateStructured(ReviewAnswerSchema, prompt, target(llm));
+  const answer = await askPass(ReviewAnswerSchema, prompt, llm);
   return { reviewed: readReviewAnswer(items, answer, settings, querySettings), answer };
 }

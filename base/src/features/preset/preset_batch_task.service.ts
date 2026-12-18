@@ -97,7 +97,9 @@ export async function createAndEnqueuePresetBatchTask(
   const levels: Array<string | null> =
     input.levels && input.levels.length > 0 ? input.levels.map((l) => l.trim().toUpperCase()) : [null];
   const targetLanguages = resolveTargetTranslationLanguages(language, input.translationLanguages);
-  const services = resolvePresetServices(input.services, false);
+  // The dictionary requests go out as batch jobs of this task; the Translator, which only fills in
+  // old definitions of an updated preset, is asked right away so no worker job waits on it for hours
+  const services = resolvePresetServices(input.services, false, false);
 
   log(
     `Creating persistent batch preset task for language: "${language}", wordsCount: ${wordsCount}, levels: ${
@@ -234,7 +236,7 @@ export async function processSubmitPresetBatch(
 
   const options = task.options as unknown as PersistedBatchTaskOptions;
   const state = structuredClone(task.state as unknown as PersistedBatchTaskState);
-  const services = resolvePresetServices(options.services, false);
+  const services = resolvePresetServices(options.services, false, false);
 
   while (state.currentLevelIndex < options.levels.length) {
     const levelDone =
@@ -354,7 +356,7 @@ export async function processPollPresetBatch(
   const batchId = task.activeBatchId;
   const options = task.options as unknown as PersistedBatchTaskOptions;
   const state = structuredClone(task.state as unknown as PersistedBatchTaskState);
-  const services = resolvePresetServices(options.services, false);
+  const services = resolvePresetServices(options.services, false, false);
   const currentLevel = options.levels[state.currentLevelIndex] ?? null;
   const levelLabel = levelLabelOf(currentLevel);
   const startedAtMs = state.activeBatchStartedAt ? Date.parse(state.activeBatchStartedAt) : Date.now();

@@ -9,7 +9,7 @@ import { LanguageCodeSchema } from '../types/language';
  */
 async function main() {
   const [serviceUrl, provider, model, ...pairs] = process.argv.slice(2);
-  const adapter = new LLMAdapter({ llm: { provider: llmProvider(provider), model }, ask: directLlm(serviceUrl) });
+  const adapter = new LLMAdapter({ llm: { provider: llmProvider(provider), model }, ask: directLlm(serviceUrl, 'standard') });
   const results = await Promise.all(
     pairs.map(async (pair) => {
       const [language, ...word] = pair.split(':');

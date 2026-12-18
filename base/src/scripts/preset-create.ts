@@ -85,14 +85,20 @@ Definitions per word (minimum is asked for in the prompt; words with >= 1 valid 
 
 Cost:
   --no-flex                     Call Gemini at the standard tier. By default Gemini stages use
-                                Flex inference: half price, but each request may take minutes.
+                                Flex inference: half price, but each request may take minutes; the
+                                Definer and Translator are asked to use Flex too.
                                 Mistral has no Flex: its stages run at the standard tier (warned).
-  --batch                       With --single-request: run generation via a persistent PostgreSQL
+  --batch                       Send every LLM request through the provider's Batch API (Gemini or
+                                Mistral; half price, each job may take up to ~24 h). Flex does not apply.
+                                Pipeline: runs here and waits for the jobs (or in the worker with --async);
+                                the words and filter stages, the Definer and the Translator all ask their
+                                LLMs in batch mode (the Definer and Translator need LLM_BATCHES_URL and
+                                LLM_BATCH_POLL_INTERVAL_MS in their env).
+                                With --single-request: runs via a persistent PostgreSQL
                                 PresetGenerationTask draft and chained BullMQ jobs (submitPresetBatch ->
-                                delayed pollPresetBatch) using the provider's Batch API (Gemini or Mistral;
-                                half price, may take up to ~24 h; nothing is held in memory).
-                                Always runs asynchronously via BullMQ. Required when the dictionary does
-                                not fit into one response (words × definitions × languages). Flex does not apply.
+                                delayed pollPresetBatch); always asynchronous, nothing is held in memory.
+                                Required when the dictionary does not fit into one response
+                                (words × definitions × languages).
 
 LLMs and services (an LLM is given as <provider>:<model>, provider: mistral | gemini | mock):
   --llm <provider:model>        LLM for every stage below that is not set explicitly.
@@ -323,9 +329,6 @@ function parseCliArgs(): CliParams {
     }
     definitions = { min: definitionsMin, max: definitionsMax };
   }
-  if (batch && !singleRequest) {
-    throw new Error('--batch works only with --single-request.');
-  }
   if (singleRequest && definitions?.max === undefined) {
     throw new Error('--single-request needs --definitions-count or --definitions-max-count to size its LLM requests.');
   }
@@ -415,16 +418,18 @@ async function main() {
   }
 
   const totalRuns = combinations.length * params.wordCounts.length;
-  const isQueuedRun = params.asyncMode || params.batch;
+  // Single-request batch generation always runs as a persistent task; pipeline batch runs here unless --async
+  const isBatchTask = params.batch && params.singleRequest;
+  const isQueuedRun = params.asyncMode || isBatchTask;
   console.log(`\n============================================================`);
   console.log(`Preset Creation Plan (${isQueuedRun ? 'ASYNC / QUEUED' : 'SYNC'}):`);
   console.log(
     `- Mode:         ${
-      params.batch
+      isBatchTask
         ? 'Asynchronous Batch Chain (Postgres PresetGenerationTask + BullMQ submit/poll jobs)'
         : params.asyncMode
-          ? 'Asynchronous (BullMQ queue jobs)'
-          : 'Synchronous'
+          ? `Asynchronous (BullMQ queue jobs)${params.batch ? ', LLM batch jobs' : ''}`
+          : `Synchronous${params.batch ? ' (waits for LLM batch jobs)' : ''}`
     }`
   );
   console.log(`- Languages:    ${params.languages.join(', ')}`);
@@ -434,7 +439,7 @@ async function main() {
   console.log(`- Translations: ${params.translationLanguages ? params.translationLanguages.join(', ') : 'all available languages'}`);
   console.log(`- Generation:   ${params.singleRequest ? 'single LLM request per batch' : 'pipeline'}`);
   const effectiveFlex = params.flex && !params.batch;
-  const resolvedServices = resolvePresetServices(params.services, effectiveFlex);
+  const resolvedServices = resolvePresetServices(params.services, effectiveFlex, params.batch);
   for (const line of describePresetServices(resolvedServices, params.singleRequest, params.batch)) {
     console.log(`    ${line}`);
   }
@@ -489,7 +494,7 @@ async function main() {
             batch: params.batch,
           };
 
-          if (params.batch) {
+          if (isBatchTask) {
             const task = await createAndEnqueuePresetBatchTask(jobInput, (msg) => console.log(`  ${msg}`));
             console.log(
               `[Queued ${queuedCount}/${totalRuns}] PresetGenerationTask #${task.id} for language: "${language}"` +
@@ -510,7 +515,7 @@ async function main() {
       }
 
       console.log(`\n============================================================`);
-      if (params.batch) {
+      if (isBatchTask) {
         console.log(`✅ Successfully created ${queuedCount} persistent PresetGenerationTask(s) in PostgreSQL and enqueued batch jobs in BullMQ!`);
         console.log(`The app container worker will submit provider batches and poll them via delayed BullMQ jobs without holding state in memory.`);
       } else {

@@ -37,6 +37,11 @@ Options:
                                 (default for this run: IMAGE_OBJECT_PROVIDER or IMAGE_SCENE_PROVIDER,
                                 by the kind of photo the writer chose)
   --no-search                   Only plan the searches, do not ask the image provider
+  --batch                       Ask the writer and the check through provider batch jobs (half price,
+                                each may take up to ~24 h) and wait for them
+  --no-flex                     Ask Gemini at the standard tier. By default the CLI uses Gemini Flex
+                                inference: half price, but a request may take minutes. Mistral has
+                                no Flex and always runs at the standard tier
   --json                        Output result as JSON
   --help, -h                    Show this help message
 
@@ -44,6 +49,7 @@ Examples:
   npm run image:cli -- -w bank -l en "an institution that keeps money" "the land alongside a river"
   npm run image:cli -- -w esposas -l es -p pixabay "Pulseras metálicas para sujetar a un detenido"
   npm run image:cli -- --definition-ids 812,813,814 --no-search
+  npm run image:cli -- --definition-ids 812,813,814 --no-search --batch
 `);
 }
 
@@ -56,9 +62,14 @@ const ArgsSchema = z
     queries: z.array(z.string()).optional(),
     provider: z.enum(['mock', 'unsplash', 'pexels', 'pixabay', 'wikimedia']).optional(),
     search: z.boolean(),
+    batch: z.boolean(),
+    flex: z.boolean(),
     json: z.boolean(),
   })
   .superRefine((args, ctx) => {
+    if (args.queries && args.batch) {
+      ctx.addIssue({ code: 'custom', message: '--queries skips the LLM, so --batch does not apply' });
+    }
     if (args.definitionIds) {
       if (args.meanings.length > 0 || args.word) {
         ctx.addIssue({ code: 'custom', message: 'use either --definition-ids or a word with its meanings' });
@@ -76,7 +87,7 @@ type Args = z.infer<typeof ArgsSchema>;
 
 function parseArgs(): Args {
   const argv = process.argv.slice(2);
-  const raw: Record<string, unknown> = { meanings: [], search: true, json: false };
+  const raw: Record<string, unknown> = { meanings: [], search: true, batch: false, flex: true, json: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
@@ -94,6 +105,10 @@ function parseArgs(): Args {
       raw.provider = argv[++i];
     } else if (arg === '--no-search') {
       raw.search = false;
+    } else if (arg === '--batch') {
+      raw.batch = true;
+    } else if (arg === '--no-flex') {
+      raw.flex = false;
     } else if (arg === '--json') {
       raw.json = true;
     } else if (!arg.startsWith('-')) {
@@ -160,9 +175,14 @@ async function main() {
       images: {},
     });
   } else {
+    // Batch jobs are half price already; otherwise Flex unless --no-flex
+    const mode = args.batch ? 'batch' : args.flex ? 'flex' : 'standard';
+    if (mode === 'flex' && env.LLM_PROVIDER === 'mistral') {
+      console.error('⚠️  Mistral has no Flex inference: the writer and the check run at the standard tier and price.');
+    }
     const plan = await planImageQueries(words, QUERY_SETTINGS, {
       check: true,
-      llm: { provider: env.LLM_PROVIDER, model: env.LLM_MODEL },
+      llm: { provider: env.LLM_PROVIDER, model: env.LLM_MODEL, mode },
     });
     for (const entry of words) {
       for (const id of entry.targetIds) {

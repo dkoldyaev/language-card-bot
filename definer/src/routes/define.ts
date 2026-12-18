@@ -23,7 +23,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       return;
     }
 
-    const { language, texts, definerApp, llm } = parseResult.data;
+    const { language, texts, definerApp, llm, llmMode } = parseResult.data;
     // Definitions made by a caller-chosen LLM are cached apart from the env LLM's ones
     const cachePrefix = llm
       ? `definer:${CACHE_VERSION}:${definerApp}:${llm.provider}:${llm.model}`
@@ -41,7 +41,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
 
     if (uncachedIndices.length > 0) {
       const uncachedTexts = uncachedIndices.map((index) => texts[index]);
-      const definedBatch = await DefinerFactory.getDefiner(definerApp, llm).defineBatch(uncachedTexts, language);
+      const definedBatch = await DefinerFactory.getDefiner(definerApp, llm, llmMode).defineBatch(uncachedTexts, language);
 
       const pipeline = redisClient.pipeline();
       definedBatch.forEach((defs, i) => {

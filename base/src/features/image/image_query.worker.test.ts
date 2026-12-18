@@ -156,7 +156,7 @@ describe('image query worker', () => {
 
       expect(planImageQueries).toHaveBeenCalledWith([BANK], expect.objectContaining({ maxQueries: 2 }), {
         check: true,
-        llm: { provider: env.LLM_PROVIDER, model: env.LLM_MODEL },
+        llm: { provider: env.LLM_PROVIDER, model: env.LLM_MODEL, mode: 'standard' },
       });
       expect(enqueueSearchImages).toHaveBeenCalledWith([
         { ...targets[0], kind: 'scene', provider: 'unsplash', queries: ['bank teller'], made: [], round: 1 },
@@ -343,7 +343,7 @@ describe('image query worker', () => {
         [{ definitionId: 2, kind: 'object', queries: ['river bank'], candidates: [treePhoto, riverPhoto] }],
         expect.objectContaining({ maxImages: 3 }),
         expect.objectContaining({ maxQueries: 2 }),
-        { provider: env.LLM_PROVIDER, model: env.LLM_MODEL }
+        { provider: env.LLM_PROVIDER, model: env.LLM_MODEL, mode: 'standard' }
       );
       expect(enqueueSearchImages).toHaveBeenCalledWith([expect.objectContaining({ definitionId: 2, round: 2 })]);
     });

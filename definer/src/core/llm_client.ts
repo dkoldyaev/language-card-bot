@@ -1,3 +1,4 @@
+import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
 /**
@@ -11,13 +12,28 @@ export interface LlmTarget {
   model: string;
 }
 
+/** standard: answered right away; flex: Gemini Flex inference (half price, minutes of latency). */
+export type ServiceTier = 'standard' | 'flex';
+
+/** Only Gemini has Flex inference; other providers are asked at the standard tier. */
+export function tierFor(llm: LlmTarget, tier: ServiceTier): ServiceTier {
+  return tier === 'flex' && llm.provider === 'gemini' ? 'flex' : 'standard';
+}
+
 /** One request to the LLM service, as it travels through the job queue. */
 export interface LlmRequest {
   serviceUrl: string;
   prompt: string;
   jsonSchema: Record<string, unknown>;
   llm: LlmTarget;
+  serviceTier: ServiceTier;
 }
+
+/**
+ * A Flex request may queue for ~15 minutes and be retried by the LLM service, longer than fetch
+ * waits for response headers by default; the LLM service bounds how long it takes.
+ */
+const flexAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
 
 /** Asks the model and returns its answer parsed with `schema`. Adapters get one of these instead of calling HTTP. */
 export type AskLlm = <T extends z.ZodType>(schema: T, prompt: string, llm: LlmTarget) => Promise<z.output<T>>;
@@ -49,9 +65,29 @@ export function toStrictJsonSchema(schema: z.ZodType): Record<string, unknown> {
   return jsonSchema;
 }
 
-/** Sends one request to the LLM service at the standard tier and returns the raw answer. */
+/**
+ * The error the LLM service answered with: LlmRequestRejectedError when it refused the request
+ * itself, a plain Error otherwise.
+ */
+export async function toServiceError(response: { status: number; text(): Promise<string> }): Promise<Error> {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  const parsed = LlmErrorBodySchema.safeParse(body);
+  const message = parsed.success
+    ? `LLM service error (${response.status} ${parsed.data.error}): ${parsed.data.message}`
+    : `LLM service error (${response.status}): ${text}`;
+  const rejected = parsed.success && (parsed.data.error === 'INVALID_REQUEST' || parsed.data.error === 'NOT_CONFIGURED');
+  return rejected ? new LlmRequestRejectedError(message) : new Error(message);
+}
+
+/** Sends one request to the LLM service at its tier and returns the raw answer. */
 export async function requestLlmService(request: LlmRequest): Promise<unknown> {
-  const response = await fetch(request.serviceUrl, {
+  const init = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -59,31 +95,25 @@ export async function requestLlmService(request: LlmRequest): Promise<unknown> {
       provider: request.llm.provider,
       model: request.llm.model,
       jsonSchema: request.jsonSchema,
-      serviceTier: 'standard',
+      serviceTier: request.serviceTier,
     }),
-  });
+  };
+  const response =
+    request.serviceTier === 'flex'
+      ? await undiciFetch(request.serviceUrl, { ...init, dispatcher: flexAgent })
+      : await fetch(request.serviceUrl, init);
 
   if (!response.ok) {
-    const text = await response.text();
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = undefined;
-    }
-    const parsed = LlmErrorBodySchema.safeParse(body);
-    const message = parsed.success
-      ? `LLM service error (${response.status} ${parsed.data.error}): ${parsed.data.message}`
-      : `LLM service error (${response.status}): ${text}`;
-    const rejected = parsed.success && (parsed.data.error === 'INVALID_REQUEST' || parsed.data.error === 'NOT_CONFIGURED');
-    throw rejected ? new LlmRequestRejectedError(message) : new Error(message);
+    throw await toServiceError(response);
   }
 
   return z.strictObject({ data: z.unknown() }).parse(await response.json()).data;
 }
 
 /** An AskLlm that calls the LLM service right away, without the job queue: for tests and dev scripts. */
-export function directLlm(serviceUrl: string): AskLlm {
+export function directLlm(serviceUrl: string, tier: ServiceTier): AskLlm {
   return async (schema, prompt, llm) =>
-    schema.parse(await requestLlmService({ serviceUrl, prompt, jsonSchema: toStrictJsonSchema(schema), llm }));
+    schema.parse(
+      await requestLlmService({ serviceUrl, prompt, jsonSchema: toStrictJsonSchema(schema), llm, serviceTier: tierFor(llm, tier) })
+    );
 }

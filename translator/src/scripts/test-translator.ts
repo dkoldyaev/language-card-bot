@@ -8,8 +8,10 @@ dotenv.config();
 import { z } from 'zod';
 import { LLMAdapter } from '../adapters/LLMAdapter';
 import { configured, env } from '../core/env';
-import type { ITranslator, TranslatorAppType } from '../core/ITranslator';
-import { TranslatorFactory } from '../core/TranslatorFactory';
+import type { ITranslator, LlmMode, TranslatorAppType } from '../core/ITranslator';
+import { batchLlm } from '../core/llm_batch';
+import { directLlm } from '../core/llm_client';
+import { askLlm, TranslatorFactory } from '../core/TranslatorFactory';
 import { type LanguageCode, LanguageCodeSchema } from '../types/language';
 
 function printUsage() {
@@ -28,7 +30,15 @@ Options:
   --app, --source, -a <type>            Translator app/source: 'googletranslate' | 'mock' | 'laratranslate' | 'llm' | 'mistral' | 'gemini'
   --model, -m <model>                   Override LLM model name (when using llm/mistral/gemini)
   --provider, -p <provider>             Override LLM provider ('mistral' | 'gemini' | 'mock')
-  --llm-url <url>                       Override LLM service URL
+  --llm-url <url>                       Override LLM service URL (its generate endpoint, or its batches
+                                        endpoint with --batch)
+  --batch                               Ask the LLM through a provider batch job (half price, may take up to
+                                        ~24 h) and wait for it; needs LLM_BATCHES_URL and
+                                        LLM_BATCH_POLL_INTERVAL_MS in this service's env (or of the running
+                                        service with --http). Only for the LLM apps: llm, mistral, gemini
+  --no-flex                             Ask Gemini at the standard tier. By default the CLI uses Gemini Flex
+                                        inference: half price, but a request may take minutes. Mistral has
+                                        no Flex and always runs at the standard tier
   --url, --http [endpoint]              Send HTTP POST to running Translator service instead of direct execution
   --json, --raw                         Output result as raw JSON
   --help, -h                            Show this help message
@@ -39,6 +49,9 @@ Examples:
 
   # Direct test translating multiple texts using Mistral LLM
   npm run translator:cli -- --from en --to es --app mistral -t "Good morning" -t "How are you?"
+
+  # The same through a provider batch job
+  npm run translator:cli -- --from en --to es --app mistral -t "Good morning" -t "How are you?" --batch
 
   # Test running HTTP service
   npm run translator:cli -- --from en --to ru --app mock --text "test" --http
@@ -54,6 +67,8 @@ interface ParsedArgs {
   provider?: 'mistral' | 'gemini' | 'mock';
   llmUrl?: string;
   httpUrl?: string;
+  batch: boolean;
+  flex: boolean;
   isJson: boolean;
 }
 
@@ -74,6 +89,8 @@ function parseArgs(): ParsedArgs {
   let llmUrl: string | undefined;
   let httpUrl: string | undefined;
   let isJson = false;
+  let batch = false;
+  let flex = true;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -105,6 +122,10 @@ function parseArgs(): ParsedArgs {
       } else {
         httpUrl = `http://localhost:${env.PORT}/api/v1/translate`;
       }
+    } else if (arg === '--batch') {
+      batch = true;
+    } else if (arg === '--no-flex') {
+      flex = false;
     } else if (arg === '--json' || arg === '--raw') {
       isJson = true;
     } else if (!arg.startsWith('-')) {
@@ -138,7 +159,11 @@ function parseArgs(): ParsedArgs {
     model: z.string().optional(),
     llmUrl: z.string().optional(),
     httpUrl: z.string().optional(),
+    batch: z.boolean(),
+    flex: z.boolean(),
     isJson: z.boolean(),
+  }).refine((args) => !args.batch || ['llm', 'mistral', 'gemini'].includes(args.app), {
+    message: '--batch works only with the LLM apps: llm, mistral, gemini',
   });
 
   const parsed = schema.safeParse({
@@ -150,6 +175,8 @@ function parseArgs(): ParsedArgs {
     model,
     llmUrl,
     httpUrl,
+    batch,
+    flex,
     isJson,
   });
 
@@ -164,6 +191,9 @@ function parseArgs(): ParsedArgs {
 
   return parsed.data;
 }
+
+/** Batch jobs are half price already; otherwise Flex unless --no-flex. */
+const llmModeOf = (args: ParsedArgs): LlmMode => (args.batch ? 'batch' : args.flex ? 'flex' : 'standard');
 
 async function runHttpTest(args: ParsedArgs): Promise<string[]> {
   const url = args.httpUrl;
@@ -181,6 +211,7 @@ async function runHttpTest(args: ParsedArgs): Promise<string[]> {
       texts: args.texts,
       translatorApp: args.app,
       llm: null,
+      llmMode: llmModeOf(args),
     }),
   });
 
@@ -206,15 +237,20 @@ async function runDirectTest(args: ParsedArgs): Promise<string[]> {
       ? configured('LLM_PROVIDER', args.app)
       : args.app;
     const model = args.model !== undefined ? args.model : configured('LLM_MODEL', args.app);
-    const llmServiceUrl = args.llmUrl !== undefined ? args.llmUrl : configured('LLM_SERVICE_URL', args.app);
+    const mode = llmModeOf(args);
+    if (mode === 'flex' && provider === 'mistral') {
+      console.warn('⚠️  Mistral has no Flex inference: it runs at the standard tier and price.');
+    }
+    const ask =
+      args.llmUrl === undefined
+        ? askLlm(mode, args.app)
+        : mode === 'batch'
+          ? batchLlm(args.llmUrl, configured('LLM_BATCH_POLL_INTERVAL_MS', args.app))
+          : directLlm(args.llmUrl, mode);
 
-    translator = new LLMAdapter({
-      provider,
-      model,
-      llmServiceUrl,
-    });
+    translator = new LLMAdapter({ llm: { provider, model }, ask });
   } else {
-    translator = TranslatorFactory.getTranslator(args.app, null);
+    translator = TranslatorFactory.getTranslator(args.app, null, 'standard');
   }
 
   return await translator.translate(args.texts, args.sourceLanguage, args.targetLanguage);
@@ -231,6 +267,7 @@ async function main() {
   console.log(`  Texts count: ${args.texts.length}`);
   if (args.model) console.log(`  Model:       ${args.model}`);
   if (args.provider) console.log(`  Provider:    ${args.provider}`);
+  console.log(`  LLM mode:    ${llmModeOf(args)}`);
   if (args.httpUrl) console.log(`  Endpoint:    ${args.httpUrl}`);
   console.log(`────────────────────────────────────────\n`);
 

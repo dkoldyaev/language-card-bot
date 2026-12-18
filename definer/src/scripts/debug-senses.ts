@@ -17,7 +17,7 @@ async function main() {
   const [serviceUrl, provider, model, language, ...wordParts] = process.argv.slice(2);
   const word = wordParts.join(' ');
   const start = Date.now();
-  const direct = directLlm(serviceUrl);
+  const direct = directLlm(serviceUrl, 'standard');
   const ask: AskLlm = async (schema, prompt, llm) => {
     const sent = Date.now();
     const data = await direct(schema, prompt, llm);

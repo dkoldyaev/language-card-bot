@@ -22,12 +22,12 @@ vi.mock('undici', async (importOriginal) => ({
   fetch: (url: string, init: RequestInit) => global.fetch(url, init),
 }));
 
-const TEST_LLM = { provider: 'mock', model: 'test-model', serviceTier: 'standard' } as const;
-const TEST_DEFINER = { app: 'mock', llm: null } as const;
+const TEST_LLM = { provider: 'mock', model: 'test-model', serviceTier: 'standard', batch: false } as const;
+const TEST_DEFINER = { app: 'mock', llm: null, llmMode: 'standard' } as const;
 /** The Definer's answer for these definition texts, one list per word. */
 const definerItems = (lists: string[][]) =>
   lists.map((texts) => texts.map((text) => ({ text, tags: [], partOfSpeech: null, levels: [] })));
-const TEST_TRANSLATOR = { app: 'mock', llm: null } as const;
+const TEST_TRANSLATOR = { app: 'mock', llm: null, llmMode: 'standard' } as const;
 
 const prismaMock = prisma as unknown as ReturnType<typeof mockDeep<PrismaClient>>;
 
@@ -140,7 +140,7 @@ describe('Preset Generator Service', () => {
         ['Definition 1 for banana'],
       ]);
       const body = JSON.parse((vi.mocked(global.fetch).mock.calls[0][1] as RequestInit).body as string);
-      expect(body).toEqual({ language: 'en', texts: ['apple', 'banana'], definerApp: 'mock', llm: null });
+      expect(body).toEqual({ language: 'en', texts: ['apple', 'banana'], definerApp: 'mock', llm: null, llmMode: 'standard' });
     });
 
     it('should reject a definer answer with a different number of words', async () => {
@@ -183,6 +183,7 @@ describe('Preset Generator Service', () => {
             texts: ['Red apple', 'Green apple'],
             translatorApp: 'mock',
             llm: null,
+            llmMode: 'standard',
           }),
         })
       );
@@ -1084,39 +1085,51 @@ describe('Preset Generator Service', () => {
 
   describe('resolvePresetServices', () => {
     it('uses the env LLM and apps when nothing is overridden, and leaves definer/translator LLM to their services', () => {
-      expect(resolvePresetServices(undefined, false)).toEqual({
-        words: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
-        filter: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
-        dictionary: { provider: 'mock', model: 'mock', serviceTier: 'standard' },
-        definer: { app: 'mock', llm: null },
-        translator: { app: 'mock', llm: null },
+      expect(resolvePresetServices(undefined, false, false)).toEqual({
+        words: { provider: 'mock', model: 'mock', serviceTier: 'standard', batch: false },
+        filter: { provider: 'mock', model: 'mock', serviceTier: 'standard', batch: false },
+        dictionary: { provider: 'mock', model: 'mock', serviceTier: 'standard', batch: false },
+        definer: { app: 'mock', llm: null, llmMode: 'standard' },
+        translator: { app: 'mock', llm: null, llmMode: 'standard' },
       });
     });
 
     it('prefers a stage-specific LLM over the common one', () => {
       const common = { provider: 'gemini', model: 'gemini-common' } as const;
       const filter = { provider: 'mistral', model: 'mistral-filter' } as const;
-      const services = resolvePresetServices({ llm: common, filterLlm: filter, translatorApp: 'llm' }, false);
+      const services = resolvePresetServices({ llm: common, filterLlm: filter, translatorApp: 'llm' }, false, false);
 
-      expect(services.words).toEqual({ ...common, serviceTier: 'standard' });
-      expect(services.filter).toEqual({ ...filter, serviceTier: 'standard' });
-      expect(services.dictionary).toEqual({ ...common, serviceTier: 'standard' });
-      expect(services.definer).toEqual({ app: 'mock', llm: common });
-      expect(services.translator).toEqual({ app: 'llm', llm: common });
+      expect(services.words).toEqual({ ...common, serviceTier: 'standard', batch: false });
+      expect(services.filter).toEqual({ ...filter, serviceTier: 'standard', batch: false });
+      expect(services.dictionary).toEqual({ ...common, serviceTier: 'standard', batch: false });
+      expect(services.definer).toEqual({ app: 'mock', llm: common, llmMode: 'standard' });
+      expect(services.translator).toEqual({ app: 'llm', llm: common, llmMode: 'standard' });
     });
 
     it('uses Flex only for Gemini stages and warns about Mistral ones', () => {
       const services = resolvePresetServices(
         { wordsLlm: { provider: 'gemini', model: 'g' }, filterLlm: { provider: 'mistral', model: 'm' } },
-        true
+        true,
+        false
       );
 
       expect(services.words.serviceTier).toBe('flex');
+      expect(services.definer.llmMode).toBe('flex');
+      expect(services.translator.llmMode).toBe('flex');
       expect(services.filter.serviceTier).toBe('standard');
       expect(flexWarnings(services, false, true)).toEqual([
         'Flex inference is not available for Mistral: the filter stage (mistral:m) runs at the standard tier and price.',
       ]);
       expect(flexWarnings(services, false, false)).toEqual([]);
+    });
+
+    it('sends every stage through batch jobs in batch mode, without Flex', () => {
+      const services = resolvePresetServices({ llm: { provider: 'gemini', model: 'g' } }, true, true);
+
+      expect(services.words).toEqual({ provider: 'gemini', model: 'g', serviceTier: 'standard', batch: true });
+      expect(services.filter.batch).toBe(true);
+      expect(services.definer.llmMode).toBe('batch');
+      expect(services.translator.llmMode).toBe('batch');
     });
   });
 
@@ -1435,8 +1448,47 @@ describe('Preset Generator Service', () => {
       ).rejects.toThrow(/Run with --batch to send 3 requests as one batch job/);
     });
 
-    it('refuses batch without single-request mode', async () => {
-      await expect(generatePreset({ language: 'en', wordsCount: 1, batch: true })).rejects.toThrow(/--single-request/);
+    it('runs the pipeline through batch jobs, with the Definer and Translator in batch mode', async () => {
+      const batchBodies: Array<{ requests: Array<{ prompt: string }> }> = [];
+      const serviceCalls: Record<string, unknown>[] = [];
+      global.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.endsWith('/batches') && init?.method === 'POST') {
+          batchBodies.push(JSON.parse(String(init.body)));
+          return { ok: true, json: async () => ({ id: `job-${batchBodies.length}` }) };
+        }
+        const job = /\/batches\/job-(\d+)\?/.exec(u);
+        if (job) {
+          const results = batchBodies[Number(job[1]) - 1].requests.map((request) =>
+            request.prompt.includes('evaluate the following definitions')
+              ? { data: { results: [{ word: 'apple', filteredDefinitions: ['A round edible fruit'] }] } }
+              : { data: { words: ['apple'] } }
+          );
+          return { ok: true, json: async () => ({ state: 'succeeded', results }) };
+        }
+        const body = JSON.parse(String(init?.body));
+        serviceCalls.push(body);
+        if (body.translatorApp) {
+          return { ok: true, json: async () => ({ translations: body.texts.map((t: string) => `[${body.targetLanguage}] ${t}`) }) };
+        }
+        if (body.definerApp) {
+          return { ok: true, json: async () => ({ definitions: definerItems(body.texts.map(() => ['A round edible fruit'])) }) };
+        }
+        throw new Error(`unexpected fetch ${u}`);
+      });
+      prismaMock.preset.create.mockResolvedValue(presetRow);
+
+      await generatePreset({ language: 'en', wordsCount: 1, translationLanguages: ['ru', 'es'], batch: true, flex: true });
+
+      // The words request, then the filter request: each a batch job, never a direct generate call
+      expect(batchBodies.map((b) => b.requests.length)).toEqual([1, 1]);
+      expect(batchBodies[0].requests[0].prompt).toContain('Generate a list of');
+      expect(batchBodies[1].requests[0].prompt).toContain('evaluate the following definitions');
+      expect(vi.mocked(global.fetch).mock.calls.some(([u]) => String(u).includes('/generate'))).toBe(false);
+      expect(serviceCalls.find((c) => c.definerApp)).toMatchObject({ llmMode: 'batch' });
+      const translatorCalls = serviceCalls.filter((c) => c.translatorApp);
+      expect(translatorCalls.map((c) => c.targetLanguage).sort()).toEqual(['es', 'ru']);
+      expect(translatorCalls.every((c) => c.llmMode === 'batch')).toBe(true);
     });
 
     it('sends all requests of a round as one batch job and builds the preset from its results', async () => {

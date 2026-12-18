@@ -2,12 +2,10 @@ import type { Preset, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { defineTexts } from '../../core/definer_client';
 import { env } from '../../core/env';
+import { generateStructuredInBatch, runLlmBatch } from '../../core/llm_batch';
 import {
-  type BatchRequestResult,
-  createLlmBatch,
   fetchModelOutputTokenLimit,
   generateStructured,
-  getLlmBatchStatus,
   type LlmRequest,
   LlmServiceError,
   toStrictJsonSchema,
@@ -51,13 +49,13 @@ export interface GeneratePresetOptions {
   definitions?: DefinitionsCount;
   /** Call Gemini stages at the Flex tier (half price, minutes of latency). Ignored for other providers. */
   flex?: boolean;
-  /** Single-request mode: send all requests of a round as one provider batch job (half price, slow). */
+  /**
+   * Every LLM request goes through provider batch jobs (half price, slow). Single request: all
+   * requests of a round as one job. Pipeline: the words and filter stages, and the Definer and
+   * Translator in their batch mode.
+   */
   batch?: boolean;
   onProgress?: (message: string) => void;
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -68,21 +66,26 @@ function getErrorMessage(error: unknown): string {
  */
 export function resolvePresetServices(
   overrides: PresetGenerationOverrides | undefined,
-  flex: boolean
+  flex: boolean,
+  batch: boolean
 ): PresetGenerationServices {
   const o = overrides ?? {};
   const common: LlmSpec = o.llm ?? { provider: env.LLM_PROVIDER, model: env.LLM_MODEL };
-  // Only Gemini has Flex inference; other providers are always called at the standard tier
+  // The Definer and Translator apply Flex to Gemini only, like the stages here
+  const llmMode = batch ? 'batch' : flex ? 'flex' : 'standard';
+  // Only Gemini has Flex inference; other providers are always called at the standard tier.
+  // Batch jobs are half price already: Flex applies to direct requests only.
   const call = (spec: LlmSpec): LlmCall => ({
     ...spec,
-    serviceTier: flex && spec.provider === 'gemini' ? 'flex' : 'standard',
+    serviceTier: flex && !batch && spec.provider === 'gemini' ? 'flex' : 'standard',
+    batch,
   });
   return {
     words: call(o.wordsLlm ?? common),
     filter: call(o.filterLlm ?? common),
     dictionary: call(o.dictionaryLlm ?? common),
-    definer: { app: o.definerApp ?? env.DEFINER_APP_TYPE, llm: o.definerLlm ?? o.llm ?? null },
-    translator: { app: o.translatorApp ?? env.TRANSLATOR_APP_TYPE, llm: o.translatorLlm ?? o.llm ?? null },
+    definer: { app: o.definerApp ?? env.DEFINER_APP_TYPE, llm: o.definerLlm ?? o.llm ?? null, llmMode },
+    translator: { app: o.translatorApp ?? env.TRANSLATOR_APP_TYPE, llm: o.translatorLlm ?? o.llm ?? null, llmMode },
   };
 }
 
@@ -103,7 +106,8 @@ export function describePresetServices(
 ): string[] {
   const serviceLlm = (llm: LlmSpec | null) => (llm ? formatLlmSpec(llm) : "service's own env");
   const withTier = (llm: LlmCall) => `${formatLlmSpec(llm)} [${batch ? 'batch' : llm.serviceTier}]`;
-  const translator = `${services.translator.app}, llm: ${serviceLlm(services.translator.llm)} [standard]`;
+  const serviceMode = services.translator.llmMode;
+  const translator = `${services.translator.app}, llm: ${serviceLlm(services.translator.llm)} [${serviceMode}]`;
   if (singleRequest) {
     return [
       `dictionary: ${withTier(services.dictionary)} (words + definitions + translations in one request)`,
@@ -112,7 +116,7 @@ export function describePresetServices(
   }
   return [
     `words:      ${withTier(services.words)}`,
-    `definer:    ${services.definer.app}, llm: ${serviceLlm(services.definer.llm)} [standard]`,
+    `definer:    ${services.definer.app}, llm: ${serviceLlm(services.definer.llm)} [${services.definer.llmMode}]`,
     `filter:     ${withTier(services.filter)}`,
     `translator: ${translator}`,
   ];
@@ -129,58 +133,7 @@ export function flexWarnings(services: PresetGenerationServices, singleRequest: 
     );
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Status checks of a running batch job that may fail in a row before the command gives up. */
-export const MAX_CONSECUTIVE_BATCH_STATUS_ERRORS = 10;
-
-/**
- * Runs the requests as one batch job of the provider (half price; may take up to ~24 h) and
- * waits for it, polling every LLM_BATCH_POLL_INTERVAL_MS. Results follow the request order.
- */
-export async function runLlmBatch(
-  llm: LlmSpec,
-  requests: LlmRequest[],
-  log: (message: string) => void
-): Promise<BatchRequestResult[]> {
-  const id = await createLlmBatch(llm, requests);
-  const startedAt = Date.now();
-  log(`Batch job ${id} with ${requests.length} request(s) submitted to ${formatLlmSpec(llm)}; waiting for it...`);
-
-  let consecutiveErrors = 0;
-  for (;;) {
-    await sleep(env.LLM_BATCH_POLL_INTERVAL_MS);
-    // The job keeps running at the provider: a failed status check (provider hiccup, network) is retried
-    let status: Awaited<ReturnType<typeof getLlmBatchStatus>> | undefined;
-    let checkError: string;
-    try {
-      status = await getLlmBatchStatus(llm, id);
-      checkError = '';
-    } catch (err: unknown) {
-      checkError = getErrorMessage(err);
-    }
-    if (!status) {
-      consecutiveErrors++;
-      if (consecutiveErrors >= MAX_CONSECUTIVE_BATCH_STATUS_ERRORS) {
-        throw new Error(
-          `LLM batch status for ${id} failed ${consecutiveErrors} times in a row; the job may still be running at the provider. Last error: ${checkError}`
-        );
-      }
-      log(`Batch job ${id} status check failed (${consecutiveErrors}/${MAX_CONSECUTIVE_BATCH_STATUS_ERRORS}), retrying: ${checkError}`);
-      continue;
-    }
-    consecutiveErrors = 0;
-    const minutes = Math.round((Date.now() - startedAt) / 60000);
-    if (status.state === 'failed') {
-      throw new Error(`LLM batch ${id} failed after ${minutes} min: ${status.error}`);
-    }
-    if (status.state === 'succeeded') {
-      log(`Batch job ${id} finished after ${minutes} min.`);
-      return status.results;
-    }
-    log(`Batch job ${id} still running (${minutes} min)...`);
-  }
-}
+export { MAX_CONSECUTIVE_BATCH_STATUS_ERRORS, runLlmBatch } from '../../core/llm_batch';
 
 /**
  * Rough output size of one dictionary entry, used only to split single-request generation
@@ -239,6 +192,9 @@ function definitionsArraySchema<T extends z.ZodType>(item: T, count: Definitions
  * Asks the LLM via the typed client; a cut-off answer is reported with a hint on what to lower.
  */
 async function generatePresetAnswer<T extends z.ZodType>(schema: T, prompt: string, llm: LlmCall): Promise<z.output<T>> {
+  if (llm.batch) {
+    return generateStructuredInBatch(schema, prompt, llm);
+  }
   try {
     return await generateStructured(schema, prompt, llm);
   } catch (err: unknown) {
@@ -366,20 +322,21 @@ export async function filterDefinitionsBatchWithLLM(
 
   // Chunk to avoid huge prompts and LLM timeouts / payload limit issues
   const CHUNK_SIZE = 5;
-  const allResults: FilteredWordResult[] = [];
-
+  const chunks: WordDefinitionsItem[][] = [];
   for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
-    const chunkItems = validItems.slice(i, i + CHUNK_SIZE);
-    const chunkResults = await filterDefinitionsChunkWithLLM({
-      language,
-      items: chunkItems,
-      level,
-      definitions,
-      llm,
-    });
-    allResults.push(...chunkResults);
+    chunks.push(validItems.slice(i, i + CHUNK_SIZE));
   }
+  const filterChunk = (chunkItems: WordDefinitionsItem[]) =>
+    filterDefinitionsChunkWithLLM({ language, items: chunkItems, level, definitions, llm });
 
+  // In batch mode the chunks are asked together, so they share one batch job
+  if (llm.batch) {
+    return (await Promise.all(chunks.map(filterChunk))).flat();
+  }
+  const allResults: FilteredWordResult[] = [];
+  for (const chunkItems of chunks) {
+    allResults.push(...(await filterChunk(chunkItems)));
+  }
   return allResults;
 }
 
@@ -593,7 +550,7 @@ export async function translateMissingDefinitions(options: {
 }): Promise<void> {
   const { items, language, targetLanguages, translator, log } = options;
 
-  for (const targetLang of targetLanguages) {
+  const translateInto = async (targetLang: LanguageCode) => {
     const missingList = Array.from(
       new Set(
         items.flatMap((item) =>
@@ -601,7 +558,7 @@ export async function translateMissingDefinitions(options: {
         )
       )
     );
-    if (missingList.length === 0) continue;
+    if (missingList.length === 0) return;
 
     log(`[${language} -> ${targetLang}] Translating ${missingList.length} definition(s)...`);
     const translations = await fetchTranslationsFromTranslator({
@@ -624,6 +581,15 @@ export async function translateMissingDefinitions(options: {
         }
       }
     }
+  };
+
+  // In batch mode the languages are asked together, so the Translator puts them into one batch job
+  if (translator.llmMode === 'batch') {
+    await Promise.all(targetLanguages.map(translateInto));
+    return;
+  }
+  for (const targetLang of targetLanguages) {
+    await translateInto(targetLang);
   }
 }
 
@@ -795,12 +761,9 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
   const theme = options.theme?.trim();
   const singleRequest = options.singleRequest === true;
   const batch = options.batch === true;
-  if (batch && !singleRequest) {
-    throw new Error('Batch mode works only with single-request generation (--single-request).');
-  }
   // Batch jobs are already half price; Flex applies to synchronous requests only
   const flex = options.flex === true && !batch;
-  const services = resolvePresetServices(options.services, flex);
+  const services = resolvePresetServices(options.services, flex, batch);
   const definitionsCount = options.definitions;
   const maxDefinitions = definitionsCount?.max;
 

@@ -26,6 +26,10 @@ const envSchema = z.object({
   MOCK_TIMEOUT: appSpecific(z.string().regex(/^\d+$/).transform(Number)),
   TRANSLATOR_API_URL: appSpecific(z.string()),
   TRANSLATOR_APP_TYPE: appSpecific(z.enum(['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini'])),
+  // Batch endpoint of the LLM service and how often a running job is checked: needed only by
+  // requests in batch mode (llmMode "batch"), whatever the app
+  LLM_BATCHES_URL: appSpecific(z.string()),
+  LLM_BATCH_POLL_INTERVAL_MS: appSpecific(z.string().regex(/^\d+$/).transform(Number)),
 });
 
 type Env = z.infer<typeof envSchema>;

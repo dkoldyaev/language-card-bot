@@ -1,7 +1,8 @@
+import { fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 import type { LanguageCode } from '../types/language';
 import { env } from './env';
-import type { LlmTarget } from './llm_client';
+import { type LlmMode, type LlmTarget, noTimeoutAgent } from './llm_client';
 
 /**
  * Typed client of the Translator service:
@@ -15,6 +16,8 @@ export interface TranslatorCall {
   app: TranslatorApp;
   /** The LLM the Translator uses for this request; null = the Translator's own env LLM. */
   llm: LlmTarget | null;
+  /** How the Translator asks its LLM; in flex and batch modes the call may last minutes to hours. */
+  llmMode: LlmMode;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -29,13 +32,24 @@ export async function translateTexts(options: {
   translator: TranslatorCall;
 }): Promise<string[]> {
   const { texts, sourceLanguage, targetLanguage, translator } = options;
-  let response: Response;
+  let response: Response | Awaited<ReturnType<typeof undiciFetch>>;
   try {
-    response = await fetch(env.TRANSLATOR_API_URL, {
+    const request = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sourceLanguage, targetLanguage, texts, translatorApp: translator.app, llm: translator.llm }),
-    });
+      body: JSON.stringify({
+        sourceLanguage,
+        targetLanguage,
+        texts,
+        translatorApp: translator.app,
+        llm: translator.llm,
+        llmMode: translator.llmMode,
+      }),
+    };
+    response =
+      translator.llmMode !== 'standard'
+        ? await undiciFetch(env.TRANSLATOR_API_URL, { ...request, dispatcher: noTimeoutAgent })
+        : await fetch(env.TRANSLATOR_API_URL, request);
   } catch (err: unknown) {
     throw new Error(
       `Failed to connect to Translator service at ${env.TRANSLATOR_API_URL}: ${getErrorMessage(err)}. Please verify that the Translator service is running and accessible.`

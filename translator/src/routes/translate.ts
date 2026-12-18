@@ -13,7 +13,9 @@ const LlmOverrideSchema = z.strictObject({
 
 /**
  * POST /api/v1/translate → `{ translations }`: one translation per text, in the order of `texts`.
- * `llm` is the caller's LLM for this request, or null to use this service's env LLM.
+ * `llm` is the caller's LLM for this request, or null to use this service's env LLM. `llmMode`
+ * is how the LLM apps ask it: "standard", "flex" (Gemini Flex: half price, minutes of latency;
+ * other providers run at standard) or "batch" (provider batch jobs; answers when they finish, minutes to hours).
  */
 const TranslateRequestSchema = z.strictObject({
   sourceLanguage: z.enum(SUPPORTED_LANGUAGES),
@@ -21,6 +23,7 @@ const TranslateRequestSchema = z.strictObject({
   texts: z.array(z.string().min(1)).min(1),
   translatorApp: z.enum(['googletranslate', 'mock', 'laratranslate', 'llm', 'mistral', 'gemini'] as const),
   llm: LlmOverrideSchema.nullable(),
+  llmMode: z.enum(['standard', 'flex', 'batch']),
 });
 
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -32,7 +35,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       return;
     }
 
-    const { sourceLanguage, targetLanguage, texts, translatorApp, llm } = parseResult.data;
+    const { sourceLanguage, targetLanguage, texts, translatorApp, llm, llmMode } = parseResult.data;
     // Translations made by a caller-chosen LLM are cached apart from the env LLM's ones
     const cachePrefix = llm ? `translator:${translatorApp}:${llm.provider}:${llm.model}` : `translator:${translatorApp}`;
 
@@ -56,7 +59,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
     const finalTranslations: string[] = [...(cachedTranslations as string[])];
 
     if (uncachedTexts.length > 0) {
-      const translator = TranslatorFactory.getTranslator(translatorApp, llm);
+      const translator = TranslatorFactory.getTranslator(translatorApp, llm, llmMode);
       const translatedBatch = await translator.translate(uncachedTexts, sourceLanguage, targetLanguage);
 
       // Save to cache via Redis pipeline and place into finalTranslations

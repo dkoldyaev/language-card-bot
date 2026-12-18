@@ -47,7 +47,8 @@ import {
 /** A provider batch that failed is sent again this many times before its meanings go without pictures. */
 const MAX_BATCH_RESUBMITS = 3;
 
-const llm = (): PassModel => ({ provider: env.LLM_PROVIDER, model: env.LLM_MODEL });
+/** Pictures for the user's words: direct passes are answered right away (batch passes are jobs of their own). */
+const llm = (): PassModel => ({ provider: env.LLM_PROVIDER, model: env.LLM_MODEL, mode: 'standard' });
 
 /** Takes the waiting items off a list in batches of IMAGE_QUERY_BATCH_SIZE; returns how many batches. */
 async function drain<T>(key: string, startBatch: (items: T[]) => Promise<void>): Promise<number> {

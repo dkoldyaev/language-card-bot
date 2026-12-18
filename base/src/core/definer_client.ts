@@ -1,7 +1,8 @@
+import { fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 import type { LanguageCode } from '../types/language';
 import { env } from './env';
-import type { LlmTarget } from './llm_client';
+import { type LlmMode, type LlmTarget, noTimeoutAgent } from './llm_client';
 
 /** Typed client of the Definer service: POST `{ language, texts, definerApp, llm }` → `{ definitions }`. */
 
@@ -20,6 +21,8 @@ export interface DefinerCall {
   app: DefinerApp;
   /** The LLM the Definer uses for this request; null = the Definer's own env LLM. */
   llm: LlmTarget | null;
+  /** How the Definer asks its LLM; in flex and batch modes the call may last minutes to hours. */
+  llmMode: LlmMode;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -28,13 +31,17 @@ function getErrorMessage(error: unknown): string {
 
 /** Definitions of every text, in the order of `texts`; a text the Definer knows nothing about gets []. */
 export async function defineTexts(texts: string[], language: LanguageCode, definer: DefinerCall): Promise<DefinitionItem[][]> {
-  let response: Response;
+  let response: Response | Awaited<ReturnType<typeof undiciFetch>>;
   try {
-    response = await fetch(env.DEFINER_API_URL, {
+    const request = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ language, texts, definerApp: definer.app, llm: definer.llm }),
-    });
+      body: JSON.stringify({ language, texts, definerApp: definer.app, llm: definer.llm, llmMode: definer.llmMode }),
+    };
+    response =
+      definer.llmMode !== 'standard'
+        ? await undiciFetch(env.DEFINER_API_URL, { ...request, dispatcher: noTimeoutAgent })
+        : await fetch(env.DEFINER_API_URL, request);
   } catch (err: unknown) {
     throw new Error(
       `Failed to connect to Definer service at ${env.DEFINER_API_URL}: ${getErrorMessage(err)}. Please verify that the Definer service is running and accessible.`

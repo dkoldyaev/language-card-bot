@@ -29,6 +29,7 @@
     "users:make-regular": "node run-script.js manage-users make-regular",
     "users:revoke-admin": "node run-script.js manage-users make-regular",
     "image:cli": "node run-script.js test-definition-images",
+    "image:eval": "node run-script.js image-eval",
     "test:cli:image": "node run-script.js test-definition-images"
   },
   "keywords": [],

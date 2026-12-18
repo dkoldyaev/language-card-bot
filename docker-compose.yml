@@ -74,6 +74,9 @@ services:
       - LLM_SERVICE_URL=${TRANSLATOR_LLM_SERVICE_URL:-}
       - LLM_PROVIDER=${TRANSLATOR_LLM_PROVIDER:-}
       - LLM_MODEL=${TRANSLATOR_LLM_MODEL:-}
+      # Needed only by requests in batch mode (preset CLI with --batch)
+      - LLM_BATCHES_URL=${TRANSLATOR_LLM_BATCHES_URL:-}
+      - LLM_BATCH_POLL_INTERVAL_MS=${TRANSLATOR_LLM_BATCH_POLL_INTERVAL_MS:-}
     depends_on:
       - llm
 
@@ -104,6 +107,9 @@ services:
       - LLM_SERVICE_URL=${DEFINER_LLM_SERVICE_URL:-}
       - LLM_PROVIDER=${DEFINER_LLM_PROVIDER:-}
       - LLM_MODEL=${DEFINER_LLM_MODEL:-}
+      # Needed only by requests in batch mode (preset CLI with --batch)
+      - LLM_BATCHES_URL=${DEFINER_LLM_BATCHES_URL:-}
+      - LLM_BATCH_POLL_INTERVAL_MS=${DEFINER_LLM_BATCH_POLL_INTERVAL_MS:-}
       - MOCK_TIMEOUT=${DEFINER_MOCK_TIMEOUT:-}
       - CACHE_URL=${DEFINER_CACHE_URL:?DEFINER_CACHE_URL is required}
       - TRANSLATOR_API_URL=${BASE_TRANSLATOR_API_URL:?BASE_TRANSLATOR_API_URL is required}

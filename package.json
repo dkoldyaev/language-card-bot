@@ -69,6 +69,7 @@
     "image-generator:cli": "npm run --prefix image-generator test:cli --",
     "test:image-generator": "npm run --prefix image-generator test",
     "image:cli": "npm run --prefix base image:cli --",
+    "image:eval": "npm run --prefix base image:eval --",
     "test:cli:image": "npm run --prefix base image:cli --"
   },
   "devDependencies": {

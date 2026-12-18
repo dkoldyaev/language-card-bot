@@ -44,9 +44,11 @@ export type LlmSpec = z.infer<typeof LlmSpecSchema>;
 
 export type { ServiceTier };
 
-/** An LLM stage the base service calls itself, with the tier it is called at. */
+/** An LLM stage the base service calls itself, with the tier it is called at and whether through batch jobs. */
 export interface LlmCall extends LlmSpec {
   serviceTier: ServiceTier;
+  /** Asked through provider batch jobs instead of right away. */
+  batch: boolean;
 }
 
 /** How many definitions a word gets; `count` on the CLI sets both bounds. */

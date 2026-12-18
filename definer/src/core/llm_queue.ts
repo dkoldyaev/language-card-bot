@@ -1,7 +1,15 @@
 import { type Job, Queue, QueueEvents, UnrecoverableError, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { env } from './env';
-import { type AskLlm, type LlmRequest, LlmRequestRejectedError, requestLlmService, toStrictJsonSchema } from './llm_client';
+import {
+  type AskLlm,
+  type LlmRequest,
+  LlmRequestRejectedError,
+  requestLlmService,
+  type ServiceTier,
+  tierFor,
+  toStrictJsonSchema,
+} from './llm_client';
 
 /**
  * Every LLM request of the definer is a job of this queue (in the CACHE_URL Redis). The worker
@@ -14,8 +22,11 @@ const WORKER_CONCURRENCY = 16;
 /** A failed request (outage, rate limit, invalid output) is tried this many times in total. */
 const JOB_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 2000;
-/** A caller stops waiting after this long even if the job never finishes (e.g. no worker runs). */
-const WAIT_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * A caller stops waiting after this long even if the job never finishes (e.g. no worker runs).
+ * A Flex request alone may queue for ~15 minutes at Gemini and be retried.
+ */
+const WAIT_TIMEOUT_MS = 60 * 60 * 1000;
 
 let queue: Queue<LlmRequest, unknown> | null = null;
 let queueEvents: QueueEvents | null = null;
@@ -53,12 +64,12 @@ export function startLlmWorker(): Worker<LlmRequest, unknown> {
 }
 
 /** An AskLlm that puts each request on the queue and waits for the worker's answer. */
-export function queuedLlm(serviceUrl: string): AskLlm {
+export function queuedLlm(serviceUrl: string, tier: ServiceTier): AskLlm {
   return async (schema, prompt, llm) => {
     const { queue, queueEvents } = queueAndEvents();
     const job = await queue.add(
       'generate',
-      { serviceUrl, prompt, jsonSchema: toStrictJsonSchema(schema), llm },
+      { serviceUrl, prompt, jsonSchema: toStrictJsonSchema(schema), llm, serviceTier: tierFor(llm, tier) },
       {
         attempts: JOB_ATTEMPTS,
         backoff: { type: 'exponential', delay: RETRY_BACKOFF_MS },
