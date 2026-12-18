@@ -9,8 +9,11 @@ import {
   groupingPrompt,
   type IdentifiedSense,
   ReviewAnswerSchema,
+  RewriteAnswerSchema,
   reviewPrompt,
+  rewritePrompt,
 } from './sense_prompts';
+import { mayMentionWord, mentionsWord } from './word_mentions';
 
 export { CEFR_LEVELS } from './sense_prompts';
 
@@ -49,21 +52,46 @@ export class LLMAdapter implements IDefiner {
   }
 
   async define(text: string, language: LanguageCode): Promise<DefinitionItem[]> {
-    return this.defineWord(text, LANGUAGE_NAMES[language]);
+    return this.defineWord(text, language);
   }
 
   /** Words are defined independently and at once; the LLM queue decides how many requests run in parallel. */
   async defineBatch(texts: string[], language: LanguageCode): Promise<DefinitionItem[][]> {
-    return Promise.all(texts.map((text) => this.defineWord(text, LANGUAGE_NAMES[language])));
+    return Promise.all(texts.map((text) => this.defineWord(text, language)));
   }
 
-  private async defineWord(word: string, language: string): Promise<DefinitionItem[]> {
+  private async defineWord(word: string, languageCode: LanguageCode): Promise<DefinitionItem[]> {
+    const language = LANGUAGE_NAMES[languageCode];
     const drafts = await Promise.all(
       DRAFT_PROMPTS.map((prompt) => this.ask(DraftAnswerSchema, prompt(word, language), this.llm))
     );
     const agreed = await this.agree(word, language, drafts.map((draft) => draft.senses));
     if (agreed.length === 0) return [];
-    return this.review(word, language, agreed);
+    const reviewed = await this.review(word, language, agreed);
+    return this.withoutWord(word, languageCode, reviewed);
+  }
+
+  /**
+   * Definitions that may contain the word go to the LLM, which rewrites the ones that really do;
+   * a definition that still plainly contains the word afterwards is dropped.
+   */
+  private async withoutWord(word: string, languageCode: LanguageCode, items: DefinitionItem[]): Promise<DefinitionItem[]> {
+    const suspects = items.flatMap((item, i) => (mayMentionWord(item.text, word, languageCode) ? [i] : []));
+    const texts = items.map((item) => item.text);
+    if (suspects.length > 0) {
+      const { definitions } = await this.ask(
+        RewriteAnswerSchema,
+        rewritePrompt(word, LANGUAGE_NAMES[languageCode], suspects.map((i) => items[i].text)),
+        this.llm
+      );
+      for (const answer of definitions) {
+        const target = suspects[answer.index - 1];
+        if (target !== undefined && answer.containsWord && answer.text.trim() !== '') texts[target] = answer.text;
+      }
+    }
+    return items
+      .map((item, i) => ({ ...item, text: texts[i] }))
+      .filter((item) => !mentionsWord(item.text, word, languageCode));
   }
 
   private async agree(word: string, language: string, drafts: DraftSense[][]): Promise<AgreedMeaning[]> {

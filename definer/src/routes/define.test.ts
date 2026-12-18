@@ -263,7 +263,7 @@ describe('POST /api/v1/define', () => {
     expect(res.status).toBe(200);
     expect(DefinerFactory.getDefiner).toHaveBeenCalledWith('llm', llm, 'batch');
     expect(mockPipeline.set).toHaveBeenCalledWith(
-      'definer:v2:llm:gemini:gemini-2.5-pro:en:apple',
+      'definer:v3:llm:gemini:gemini-2.5-pro:en:apple',
       expect.any(String),
       'EX',
       expect.any(Number)

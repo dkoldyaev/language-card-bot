@@ -12,8 +12,9 @@ const CachedDefinitionsSchema = z.array(DefinitionItemSchema);
  * Part of every cache key. Raise it when definers start answering differently, so words are
  * defined again instead of keeping the old answers for a year.
  * v2: the LLM definer checks senses by agreement of independent drafts and a review.
+ * v3: the LLM definer rewrites or drops definitions that contain the word itself.
  */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 
 router.post('/', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {

@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { AskLlm } from '../core/llm_client';
 import { LLMAdapter } from './LLMAdapter';
-import { DraftAnswerSchema, GroupingAnswerSchema, ReviewAnswerSchema } from './sense_prompts';
+import { DraftAnswerSchema, GroupingAnswerSchema, ReviewAnswerSchema, RewriteAnswerSchema } from './sense_prompts';
 
 type Draft = z.infer<typeof DraftAnswerSchema>;
 type Grouping = z.infer<typeof GroupingAnswerSchema>;
 type Review = z.infer<typeof ReviewAnswerSchema>;
+type Rewrite = z.infer<typeof RewriteAnswerSchema>;
 
 const LLM = { provider: 'mistral', model: 'mistral-small-2603' } as const;
 
@@ -23,8 +24,8 @@ function keepAll(): Review {
 }
 
 /** An AskLlm answering each stage with the given answers, recording every prompt it was sent. */
-function fakeLlm(answers: { drafts: Draft[]; grouping: Grouping; review: Review }) {
-  const prompts: { stage: 'draft' | 'grouping' | 'review'; prompt: string }[] = [];
+function fakeLlm(answers: { drafts: Draft[]; grouping: Grouping; review: Review; rewrite?: Rewrite }) {
+  const prompts: { stage: 'draft' | 'grouping' | 'review' | 'rewrite'; prompt: string }[] = [];
   let draftIndex = 0;
   const ask = vi.fn(async (schema: z.ZodType, prompt: string) => {
     if (schema === DraftAnswerSchema) {
@@ -38,6 +39,10 @@ function fakeLlm(answers: { drafts: Draft[]; grouping: Grouping; review: Review 
     if (schema === ReviewAnswerSchema) {
       prompts.push({ stage: 'review', prompt });
       return answers.review;
+    }
+    if (schema === RewriteAnswerSchema && answers.rewrite) {
+      prompts.push({ stage: 'rewrite', prompt });
+      return answers.rewrite;
     }
     throw new Error('unexpected schema');
   });
@@ -170,13 +175,61 @@ describe('LLMAdapter', () => {
     const ask = (async (schema: z.ZodType, prompt: string) => {
       const word = prompt.includes('"dog"') ? 'dog' : 'cat';
       if (schema === DraftAnswerSchema) return { senses: [sense(word)] };
-      if (schema === GroupingAnswerSchema) return { meanings: [meaning(['A1', 'B1', 'C1'], `A ${word}`)] };
+      if (schema === GroupingAnswerSchema) return { meanings: [meaning(['A1', 'B1', 'C1'], `Meaning of the ${word.length}-letter word`)] };
       return keepAll();
     }) as unknown as AskLlm;
 
     const results = await new LLMAdapter({ llm: LLM, ask }).defineBatch(['dog', 'cat'], 'en');
 
-    expect(results.map((defs) => defs.map((d) => d.text))).toEqual([['A dog'], ['A cat']]);
+    expect(results.map((defs) => defs.map((d) => d.text))).toEqual([['Meaning of the 3-letter word'], ['Meaning of the 3-letter word']]);
+  });
+
+  it('rewrites definitions that contain the word and drops the ones that still do', async () => {
+    const llm = fakeLlm({
+      drafts: [
+        { senses: [sense('fruit'), sense('tree'), sense('crab apple')] },
+        { senses: [sense('fruit'), sense('tree'), sense('crab apple')] },
+        { senses: [] },
+      ],
+      grouping: {
+        meanings: [
+          meaning(['A1', 'B1'], 'A round fruit with firm white flesh'),
+          meaning(['A2', 'B2'], 'The tree on which apples grow'),
+          meaning(['A3', 'B3'], 'A small fruit similar to the common apple, such as crab apple'),
+        ],
+      },
+      review: keepAll(),
+      rewrite: {
+        definitions: [
+          { index: 1, containsWord: true, text: 'A fruit tree of the rose family grown in orchards' },
+          { index: 2, containsWord: true, text: 'A wild sour apple' },
+        ],
+      },
+    });
+
+    const result = await new LLMAdapter({ llm: LLM, ask: llm.ask }).define('apple', 'en');
+
+    expect(result.map((d) => d.text)).toEqual([
+      'A round fruit with firm white flesh',
+      'A fruit tree of the rose family grown in orchards',
+    ]);
+    // Only the definitions that may contain the word are sent
+    const rewrite = llm.prompts.find((p) => p.stage === 'rewrite');
+    expect(rewrite?.prompt).toContain('[1] The tree on which apples grow');
+    expect(rewrite?.prompt).not.toContain('firm white flesh');
+  });
+
+  it('keeps a suspected definition the LLM finds free of the word', async () => {
+    const llm = fakeLlm({
+      drafts: [{ senses: [sense('scythe')] }, { senses: [sense('scythe')] }, { senses: [] }],
+      grouping: { meanings: [meaning(['A1', 'B1'], 'Орудие с длинным лезвием, которым косят траву')] },
+      review: keepAll(),
+      rewrite: { definitions: [{ index: 1, containsWord: false, text: 'Орудие с длинным лезвием, которым косят траву' }] },
+    });
+
+    const result = await new LLMAdapter({ llm: LLM, ask: llm.ask }).define('коса', 'ru');
+
+    expect(result.map((d) => d.text)).toEqual(['Орудие с длинным лезвием, которым косят траву']);
   });
 
   it('fails when an LLM request fails', async () => {

@@ -4,7 +4,8 @@ import { z } from 'zod';
  * Prompts and answer schemas of the LLM definer's stages (see LLMAdapter):
  * 1. drafts — independent lists of the word's senses, each asked a different way;
  * 2. grouping — the senses of all drafts grouped by meaning, one definition written per group;
- * 3. review — a check of the agreed senses for repeats and made-up meanings.
+ * 3. review — a check of the agreed senses for repeats and made-up meanings;
+ * 4. rewrite — definitions that name the word itself are written again without it.
  */
 
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
@@ -96,5 +97,28 @@ export function reviewPrompt(word: string, language: string, senses: SenseToRevi
 "duplicateOf" is null unless the verdict is "duplicate". Write a short "reasoning" before each verdict.
 
 Senses:
+${listing}`;
+}
+
+export const RewriteAnswerSchema = z.strictObject({
+  definitions: z.array(
+    z.strictObject({
+      index: z.int(),
+      containsWord: z.boolean(),
+      text: z.string().describe('The definition without the word; unchanged when it did not contain the word'),
+    })
+  ),
+});
+
+export function rewritePrompt(word: string, language: string, definitions: string[]): string {
+  const listing = definitions.map((text, i) => `[${i + 1}] ${text}`).join('\n');
+  return `These are definitions of the ${language} word "${word}" for vocabulary flashcards: the learner reads a definition and must guess the word, so a definition must never contain the word itself.
+
+For each definition, decide whether it contains "${word}" or any form of it: an inflected form, plural, a word derived from it, or a compound that contains it (e.g. for "apple": "apples", "crab apple", "apple tree").
+- If it does, set "containsWord" to true and write "text" anew in ${language}: the same meaning, explained by description, context and function, without "${word}" or any form of it. Where the meaning was explained by naming the word (e.g. "a kind of apple"), describe the thing itself instead.
+- If it does not, set "containsWord" to false and copy the definition unchanged into "text".
+Return every definition with its index.
+
+Definitions:
 ${listing}`;
 }
