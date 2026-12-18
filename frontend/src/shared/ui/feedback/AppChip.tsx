@@ -47,9 +47,9 @@ function variantStyles(variant: AppChipVariant) {
         '&.MuiChip-clickable:hover': { borderColor: 'primary.main' },
       };
     case 'lang':
-      return { ...tinted('primary'), fontSize: '0.72rem' };
+      return tinted('primary');
     case 'count':
-      return { ...tinted('primary'), fontSize: '0.72rem', minWidth: 24, height: 22 };
+      return { ...tinted('primary'), minWidth: 24 };
     case 'success':
       return tinted('success');
     case 'warning':
@@ -80,14 +80,16 @@ function variantStyles(variant: AppChipVariant) {
   }
 }
 
-/** A short label: a tag, a state, a language, a count. */
+/** A short label: a tag, a state, a language, a count. Every variant has its size's height and font, so chips in a row line up. */
 export const AppChip: React.FC<AppChipProps> = ({ variant = 'default', size = 'small', ...props }) => (
   <Chip
     size={size}
     sx={{
       borderRadius: `${radiusTokens.sm}px`,
       maxWidth: '100%',
-      '& .MuiChip-icon': { color: 'inherit' },
+      // MUI leaves an icon 4px from the edge and the label 8px: give the icon the label's inset,
+      // so the chip's edges match, with a 4px gap before the text.
+      '& .MuiChip-icon': { color: 'inherit', ml: size === 'small' ? '8px' : '12px', mr: '-4px' },
       ...variantStyles(variant),
     }}
     {...props}
