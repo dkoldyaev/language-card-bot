@@ -5,6 +5,13 @@ import app from '../app';
 import { invalidateKeysByPattern } from '../core/cache';
 import { env } from '../core/env';
 import { dictionaryQueue } from '../features/add_word/add_word.queue';
+import {
+  imageQueryQueue,
+  imageQueue,
+  imageQueueConnection,
+  PENDING_IMAGE_QUERIES_KEY,
+  PENDING_IMAGE_REVIEWS_KEY,
+} from '../features/image/image.queue';
 import { presetBatchQueue, presetQueue } from '../features/preset/preset.queue';
 
 import { prisma } from '../prisma';
@@ -31,6 +38,10 @@ export async function clearDatabase() {
   await dictionaryQueue.obliterate({ force: true });
   await presetQueue.obliterate({ force: true });
   await presetBatchQueue.obliterate({ force: true });
+  // Picture jobs run in stages with delays; left over, they would write to the next file's database
+  await imageQueryQueue.obliterate({ force: true });
+  await imageQueue.obliterate({ force: true });
+  await imageQueueConnection.del(PENDING_IMAGE_QUERIES_KEY, PENDING_IMAGE_REVIEWS_KEY);
   // Quotas are counted per user id, and ids start over in a fresh database.
   await invalidateKeysByPattern('quota:*');
   // Cached reads would otherwise outlive the rows they describe and leak into the next test.
