@@ -81,6 +81,16 @@ export async function attachFoundImages(
   images: FoundImage[],
   provider: ImageProvider
 ): Promise<CardImage[]> {
+  return saveImages(images, provider, definitionId);
+}
+
+/** Saves the photos the review kept for a meaning that is not a saved definition (a preset's); a photo that may not be hotlinked is copied. */
+export async function saveFoundImages(images: FoundImage[], provider: ImageProvider): Promise<CardImage[]> {
+  return saveImages(images, provider, null);
+}
+
+async function saveImages(images: FoundImage[], provider: ImageProvider, definitionId: number | null): Promise<CardImage[]> {
+  const definitions = definitionId === null ? undefined : { connect: { id: definitionId } };
   const attached: CardImage[] = [];
   for (const found of images) {
     const copy = found.hotlink ? null : await downloadImage(found.url);
@@ -91,7 +101,7 @@ export async function attachFoundImages(
 
     const image = await prisma.image.upsert({
       where: { pageUrl: found.pageUrl },
-      update: { definitions: { connect: { id: definitionId } } },
+      update: { definitions },
       create: {
         url: found.url,
         source: provider,
@@ -104,7 +114,7 @@ export async function attachFoundImages(
         providerUrl: found.providerUrl,
         license: found.license,
         file: copy === null ? undefined : { create: copy },
-        definitions: { connect: { id: definitionId } },
+        definitions,
       },
     });
     const cardImage = toCardImage(image);

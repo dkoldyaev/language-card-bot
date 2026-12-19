@@ -3,6 +3,8 @@ import { prisma } from '../../../prisma';
 import { getUserDictionaries } from '../../dictionaries/dictionaries.service';
 import { publishEvent } from '../../event_bus/event_bus.service';
 import type { DictionariesSyncMercureEvent, DictionaryAddProcessingEvent, DictionaryAddProcessingItem } from '../../event_bus/event_bus.type';
+import { type CardImage, CREDITED_IMAGE, toCardImage } from '../../image/image.type';
+import { getUserFeatureFlags } from '../../user_features/user_features.service';
 import { WordDefinitionPresetBodySchema } from '../preset.type';
 import type { IPresetAdapter, PresetAdapterResult, PresetApplyContext } from './preset_adapter.interface';
 
@@ -127,7 +129,7 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
     }
 
     // Pass 2: Batch add definitions for each word
-    const defsToCreate: { wordId: number; text: string; translation?: string }[] = [];
+    const defsToCreate: { wordId: number; text: string; translation?: string; images: number[] | undefined }[] = [];
     const defIdsToLink: number[] = [];
 
     for (const item of items) {
@@ -145,7 +147,7 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
         );
 
         if (!existingDef) {
-          defsToCreate.push({ wordId: word.id, text: defText, translation: defTranslation });
+          defsToCreate.push({ wordId: word.id, text: defText, translation: defTranslation, images: def.images });
         } else {
           const isDefLinked = existingDef.presets?.some((p) => p.id === preset.id);
           if (!isDefLinked) {
@@ -227,7 +229,9 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
         }
       }
 
-      for (const newDef of createdDefs) {
+      const imagesByDef = await attachPresetImages(createdDefs, defsToCreate);
+
+      for (const [index, newDef] of createdDefs.entries()) {
         const word = Array.from(existingWordsMap.values()).find((w) => w.id === newDef.wordId);
         if (!word) {
           throw new Error(`Word not found for definition ${newDef.id}`);
@@ -247,9 +251,19 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
           wordText: word.text,
           totalDefinitions: word.definitions.length,
           translated: translationsToCreate.some((t) => t.definitionId === newDef.id),
+          imagesSearched: defsToCreate[index]?.images !== undefined,
           dictionaryId,
           presets: [{ id: preset.id, title: preset.title }],
         });
+      }
+
+      // After the definitions, so open pages already have them when their pictures arrive; only
+      // users with CARD_IMAGES are sent pictures
+      const withImages = [...imagesByDef].filter(([, images]) => images.length > 0);
+      const sendImages = withImages.length > 0 && (await getUserFeatureFlags(userId)).cardImages;
+      for (const [definitionId, images] of sendImages ? withImages : []) {
+        const wordId = createdDefs.find((d) => d.id === definitionId)?.wordId;
+        appEvents.emit(Events.IMAGE_ADDED, { username, wordId, definitions: [{ id: definitionId, images }] });
       }
     }
 
@@ -284,4 +298,33 @@ export class WordDefinitionPresetAdapter implements IPresetAdapter {
       definitionsCount,
     };
   }
+}
+
+/**
+ * Attaches the pictures the preset found to the definitions just created from it (createdDefs[i]
+ * comes from defsToCreate[i]); ids of pictures deleted since are skipped. Returns each definition's pictures.
+ */
+async function attachPresetImages(
+  createdDefs: Array<{ id: number }>,
+  defsToCreate: Array<{ images: number[] | undefined }>
+): Promise<Map<number, CardImage[]>> {
+  const wanted = [...new Set(defsToCreate.flatMap((d) => d.images ?? []))];
+  const rows = wanted.length === 0 ? [] : await prisma.image.findMany({ where: { id: { in: wanted }, ...CREDITED_IMAGE } });
+  const images = new Map(rows.flatMap((row) => {
+    const image = toCardImage(row);
+    return image === null ? [] : [[row.id, image] as const];
+  }));
+
+  const result = new Map<number, CardImage[]>();
+  for (const [index, created] of createdDefs.entries()) {
+    const attached = (defsToCreate[index]?.images ?? []).flatMap((id) => images.get(id) ?? []);
+    if (attached.length > 0) {
+      await prisma.definition.update({
+        where: { id: created.id },
+        data: { images: { connect: attached.map((image) => ({ id: image.id })) } },
+      });
+    }
+    result.set(created.id, attached);
+  }
+  return result;
 }

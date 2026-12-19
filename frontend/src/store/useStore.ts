@@ -249,6 +249,9 @@ interface AppState {
   /** The short explanation of how a card is answered, shown until the first answer. */
   quizIntroDismissed: boolean;
   dismissQuizIntro: () => void;
+  /** Whether the dictionary's word list shows each definition's pictures (for users with card images). */
+  showDictionaryImages: boolean;
+  setShowDictionaryImages: (show: boolean) => void;
   presets: PresetItem[];
   setPresets: (presets: PresetItem[]) => void;
   reset: () => void;
@@ -280,6 +283,7 @@ const initialState = {
   quizSuccessCount: 0,
   signInNudgeDismissed: false,
   quizIntroDismissed: false,
+  showDictionaryImages: true,
   dictionariesLoaded: false,
 };
 
@@ -326,6 +330,7 @@ const useStore = create<AppState>()(
       })),
       dismissSignInNudge: () => set({ signInNudgeDismissed: true }),
       dismissQuizIntro: () => set({ quizIntroDismissed: true }),
+      setShowDictionaryImages: (showDictionaryImages) => set({ showDictionaryImages }),
       setThemeMode: (themeMode) => set({ themeMode }),
       toggleThemeMode: () => set((state) => {
         let currentMode = state.themeMode;

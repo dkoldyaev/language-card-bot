@@ -9,6 +9,7 @@
     "db:profile": "node run-script.js profile-queries",
     "dev": "tsx watch src/index.ts",
     "preset:create": "node run-script.js preset-create",
+    "preset:images": "node run-script.js preset-images",
     "preset:list": "node run-script.js preset-list",
     "preset:remove": "node run-script.js preset-remove",
     "prisma:generate": "prisma generate",

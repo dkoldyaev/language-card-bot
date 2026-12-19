@@ -2,6 +2,7 @@ const ja = {
   // Common
   'common.save': '保存',
   'common.cancel': 'キャンセル',
+  'common.showImages': '画像を表示',
   'common.delete': '削除',
   'common.edit': '編集',
   'common.back': '戻る',
@@ -211,6 +212,9 @@ const ja = {
   'presets.typeHelper': '現在サポートされているタイプ: word-definition',
   'presets.bodyLabel': 'プリセット本体 (JSON)',
   'presets.bodyHelperText': '"word" と "definitions" を含むオブジェクトの配列（翻訳は自動取得されます）。',
+  'presets.noImagesInBody': 'このセットには画像付きの定義がありません。',
+  'presets.imagesBodyInvalid': '画像を表示するには上の JSON を修正してください。',
+  'presets.removeImage': 'この画像をセットから外す',
   'presets.saveChangesBtn': '変更を保存',
   'presets.createPresetSubmitBtn': 'プリセットを作成',
   'presets.confirmDeleteTitle': '削除の確認',

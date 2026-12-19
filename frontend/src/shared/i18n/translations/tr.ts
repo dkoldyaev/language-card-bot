@@ -2,6 +2,7 @@ const tr = {
   // Common
   'common.save': 'Kaydet',
   'common.cancel': 'İptal',
+  'common.showImages': 'Resimleri göster',
   'common.delete': 'Sil',
   'common.edit': 'Düzenle',
   'common.back': 'Geri',
@@ -211,6 +212,9 @@ const tr = {
   'presets.typeHelper': 'Şu anda desteklenen tür: word-definition',
   'presets.bodyLabel': 'Şablon İçeriği (JSON)',
   'presets.bodyHelperText': '"word" ve "definitions" içeren nesneler dizisi (çeviriler otomatik olarak alınır).',
+  'presets.noImagesInBody': 'Bu setteki hiçbir tanımın resmi yok.',
+  'presets.imagesBodyInvalid': 'Resimleri görmek için yukarıdaki JSON\'u düzeltin.',
+  'presets.removeImage': 'Bu resmi setten kaldır',
   'presets.saveChangesBtn': 'Değişiklikleri Kaydet',
   'presets.createPresetSubmitBtn': 'Şablon Oluştur',
   'presets.confirmDeleteTitle': 'Silmeyi Onayla',

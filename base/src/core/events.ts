@@ -33,6 +33,8 @@ export interface DefinitionAddedPayload {
   totalDefinitions: number;
   /** It came with a translation (a preset's own), which a machine translation must not replace. */
   translated: boolean;
+  /** Its pictures came with it (a preset's own search): they are attached, or none fits. No search of the learner's own. */
+  imagesSearched: boolean;
   dictionaryId?: number;
   presets?: { id: number; title: string }[];
   sourceLanguage?: LanguageCode;

@@ -9,6 +9,7 @@ import {
   createPreset,
   deletePreset,
   getPresetById,
+  getPresetImages,
   invalidatePresetsCache,
   listPresets,
   updatePreset,
@@ -23,6 +24,13 @@ import {
 } from './preset.type';
 
 const router = Router();
+
+/** The status a service error asks for (e.g. 400 for a body naming unknown pictures), else 500. */
+function statusOf(error: unknown): number {
+  return typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number'
+    ? error.statusCode
+    : 500;
+}
 
 // ==========================================
 // 1. PUBLIC (AUTHENTICATED) ROUTES
@@ -95,6 +103,21 @@ router.post('/:id/apply', authMiddleware, async (req: Request, res: Response) =>
   }
 });
 
+// GET the pictures a preset body names, for the editor: /preset/images?ids=1,2,3 (Admin only; before /:id, which would take "images" for an id)
+router.get('/images', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
+  const raw = typeof req.query.ids === 'string' ? req.query.ids : '';
+  const ids = raw === '' ? [] : raw.split(',').map((id) => Number(id));
+  if (ids.some((id) => !Number.isInteger(id) || id < 1)) {
+    return res.status(400).json({ error: 'ids must be comma-separated positive integers' });
+  }
+  try {
+    res.json({ images: await getPresetImages([...new Set(ids)]) });
+  } catch (error) {
+    console.error('Preset images error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // GET single preset by ID (accessible publicly)
 router.get('/:id', async (req: Request, res: Response) => {
   const id = parseInt(String(req.params.id), 10);
@@ -131,9 +154,10 @@ router.post('/', authMiddleware, adminMiddleware, validateRequest(CreatePresetSc
     const preset = await createPreset(req.body);
     res.status(201).json({ preset });
   } catch (error: unknown) {
-    console.error('Create preset error:', error);
+    const status = statusOf(error);
+    if (status >= 500) console.error('Create preset error:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';
-    res.status(500).json({ error: message });
+    res.status(status).json({ error: message });
   }
 });
 
@@ -149,9 +173,10 @@ router.put('/:id', authMiddleware, adminMiddleware, validateRequest(UpdatePreset
     const preset = await updatePreset(id, req.body);
     res.json({ preset });
   } catch (error: unknown) {
-    console.error('Update preset error:', error);
+    const status = statusOf(error);
+    if (status >= 500) console.error('Update preset error:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';
-    res.status(500).json({ error: message });
+    res.status(status).json({ error: message });
   }
 });
 
@@ -167,9 +192,10 @@ router.patch('/:id', authMiddleware, adminMiddleware, validateRequest(UpdatePres
     const preset = await updatePreset(id, req.body);
     res.json({ preset });
   } catch (error: unknown) {
-    console.error('Patch preset error:', error);
+    const status = statusOf(error);
+    if (status >= 500) console.error('Patch preset error:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';
-    res.status(500).json({ error: message });
+    res.status(status).json({ error: message });
   }
 });
 

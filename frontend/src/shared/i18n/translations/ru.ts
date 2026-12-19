@@ -2,6 +2,7 @@ const ru = {
   // Common
   'common.save': 'Сохранить',
   'common.cancel': 'Отмена',
+  'common.showImages': 'Показывать картинки',
   'common.delete': 'Удалить',
   'common.edit': 'Редактировать',
   'common.back': 'Назад',
@@ -237,6 +238,9 @@ const ru = {
   'presets.typeHelper': 'Текущий поддерживаемый тип: word-definition',
   'presets.bodyLabel': 'Содержимое пресета (JSON)',
   'presets.bodyHelperText': 'Массив объектов с полями "word" и "definitions" (переводы загружаются автоматически).',
+  'presets.noImagesInBody': 'Ни у одного определения в этом наборе нет картинок.',
+  'presets.imagesBodyInvalid': 'Исправьте JSON выше, чтобы увидеть картинки.',
+  'presets.removeImage': 'Убрать эту картинку из набора',
   'presets.saveChangesBtn': 'Сохранить изменения',
   'presets.createPresetSubmitBtn': 'Создать пресет',
   'presets.confirmDeleteTitle': 'Подтверждение удаления',

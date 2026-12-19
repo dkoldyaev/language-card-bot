@@ -37,6 +37,7 @@ interface CliParams {
   definitions: DefinitionsCount | undefined;
   flex: boolean;
   batch: boolean;
+  images: boolean;
 }
 
 function printUsage() {
@@ -100,6 +101,14 @@ Cost:
                                 Required when the dictionary does not fit into one response
                                 (words × definitions × languages).
 
+Pictures:
+  --no-images                   Do not search pictures for the definitions. By default every new
+                                definition gets pictures the way learners' cards do (LLM_PROVIDER/
+                                LLM_MODEL write and review the searches, IMAGE_*_PROVIDER finds the
+                                photos) and their ids are kept in the preset, so learners who add
+                                it get them without a search of their own. Fill in a preset made
+                                without them with npm run preset:images.
+
 LLMs and services (an LLM is given as <provider>:<model>, provider: mistral | gemini | mock):
   --llm <provider:model>        LLM for every stage below that is not set explicitly.
   --words-llm <provider:model>  Pipeline: generates the word list.
@@ -142,6 +151,7 @@ function parseCliArgs(): CliParams {
   let singleRequest = false;
   let flex = true;
   let batch = false;
+  let images = true;
   let definitionsCount: number | undefined;
   let definitionsMin: number | undefined;
   let definitionsMax: number | undefined;
@@ -293,6 +303,8 @@ function parseCliArgs(): CliParams {
       flex = false;
     } else if (arg === '--batch') {
       batch = true;
+    } else if (arg === '--no-images') {
+      images = false;
     } else if (/^--definitions-(min-|max-)?count(=|$)/.test(arg)) {
       const eqIdx = arg.indexOf('=');
       const option = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
@@ -369,6 +381,7 @@ function parseCliArgs(): CliParams {
     definitions,
     flex,
     batch,
+    images,
   };
 }
 
@@ -438,6 +451,7 @@ async function main() {
   console.log(`- Word counts:  ${params.wordCounts.join(', ')} (${params.wordCounts.length} preset(s) per combination)`);
   console.log(`- Translations: ${params.translationLanguages ? params.translationLanguages.join(', ') : 'all available languages'}`);
   console.log(`- Generation:   ${params.singleRequest ? 'single LLM request per batch' : 'pipeline'}`);
+  console.log(`- Pictures:     ${params.images ? 'searched for every new definition and kept in the preset' : 'none (--no-images)'}`);
   const effectiveFlex = params.flex && !params.batch;
   const resolvedServices = resolvePresetServices(params.services, effectiveFlex, params.batch);
   for (const line of describePresetServices(resolvedServices, params.singleRequest, params.batch)) {
@@ -492,6 +506,7 @@ async function main() {
             definitions: params.definitions,
             flex: params.flex,
             batch: params.batch,
+            images: params.images,
           };
 
           if (isBatchTask) {
@@ -601,6 +616,7 @@ async function main() {
           definitions: params.definitions,
           flex: params.flex,
           batch: params.batch,
+          images: params.images,
           onProgress: (msg) => console.log(msg),
         });
 

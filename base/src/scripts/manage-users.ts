@@ -126,10 +126,12 @@ async function createOrUpdateAdmin(emailInput: string, nameInput?: string) {
 
 async function setFeature(identifier: string | undefined, featureName: string | undefined, enabled: boolean) {
   const command = enabled ? 'feature-enable' : 'feature-disable';
+  // "all" switches every feature at once
   const feature = featureName ? getFeatureFromCommandName(featureName) : null;
-  if (!identifier || !feature) {
+  const features = featureName === 'all' ? Object.values(featureCommandNames) : feature ? [feature] : [];
+  if (!identifier || features.length === 0) {
     console.error('Error: User ID or email and a known feature are required.');
-    console.log(`Usage: npm run users:${command} <id | email> <${Object.keys(featureCommandNames).join(' | ')}>`);
+    console.log(`Usage: npm run users:${command} <id | email> <${[...Object.keys(featureCommandNames), 'all'].join(' | ')}>`);
     process.exit(1);
   }
 
@@ -139,8 +141,10 @@ async function setFeature(identifier: string | undefined, featureName: string | 
     process.exit(1);
   }
 
-  await setUserFeature(user.id, feature, enabled);
-  console.log(`\n${feature} is now ${enabled ? 'ON' : 'OFF'} for user #${user.id} (${user.email}).`);
+  for (const one of features) {
+    await setUserFeature(user.id, one, enabled);
+  }
+  console.log(`\n${features.join(', ')} ${features.length === 1 ? 'is' : 'are'} now ${enabled ? 'ON' : 'OFF'} for user #${user.id} (${user.email}).`);
 }
 
 async function cleanupAnonymous(daysArg: string | undefined, dryRun: boolean) {
@@ -226,8 +230,8 @@ Available commands:
   create-admin <email> [name]         - Create a new admin user (or promote existing)
   make-admin <id | email>             - Grant admin privileges to an existing user
   make-regular <id | email>           - Set user as regular (revoke admin privileges)
-  feature-enable <id | email> <name>  - Turn a feature on (multiple-dictionaries, card-images)
-  feature-disable <id | email> <name> - Turn a feature off
+  feature-enable <id | email> <name>  - Turn a feature on (multiple-dictionaries, card-images, or all)
+  feature-disable <id | email> <name> - Turn a feature off (or all)
   cleanup-anonymous <days> [--dry-run] - Delete anonymous users inactive for more than <days>
 
 Examples:

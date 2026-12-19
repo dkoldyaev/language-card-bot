@@ -2,6 +2,7 @@ const es = {
   // Common
   'common.save': 'Guardar',
   'common.cancel': 'Cancelar',
+  'common.showImages': 'Mostrar imágenes',
   'common.delete': 'Eliminar',
   'common.edit': 'Editar',
   'common.back': 'Volver',
@@ -211,6 +212,9 @@ const es = {
   'presets.typeHelper': 'Tipo soportado actualmente: word-definition',
   'presets.bodyLabel': 'Cuerpo del preajuste (JSON)',
   'presets.bodyHelperText': 'Matriz de objetos con "word" y "definitions" (las traducciones se obtienen automáticamente).',
+  'presets.noImagesInBody': 'Ninguna definición de este conjunto tiene imágenes.',
+  'presets.imagesBodyInvalid': 'Corrige el JSON de arriba para ver las imágenes.',
+  'presets.removeImage': 'Quitar esta imagen del conjunto',
   'presets.saveChangesBtn': 'Guardar cambios',
   'presets.createPresetSubmitBtn': 'Crear preajuste',
   'presets.confirmDeleteTitle': 'Confirmar eliminación',

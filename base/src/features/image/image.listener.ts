@@ -3,8 +3,10 @@ import { publishEvent } from '../event_bus/event_bus.service';
 import type { DefinitionImagesLoadedEvent } from '../event_bus/event_bus.type';
 import { enqueueFetchImages } from './image.queue';
 
-// 1. Trigger: As soon as a definition is added, queue it for the next batch of image searches
+// 1. Trigger: As soon as a definition is added, queue it for the next batch of image searches,
+// unless it came with the pictures a preset found for it
 appEvents.on(Events.DEFINITION_ADDED, async (payload: DefinitionAddedPayload) => {
+  if (payload.imagesSearched) return;
   try {
     await enqueueFetchImages(payload.userId, [
       {

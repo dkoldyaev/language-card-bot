@@ -107,4 +107,40 @@ describe('WordList Search and Select All', () => {
     expect(defPresetChip).toBeInTheDocument();
     expect(defPresetChip).toHaveTextContent('Spanish A1');
   });
+
+  it('shows definition pictures to users with card images until they turn them off', async () => {
+    const image = {
+      id: 501,
+      url: 'https://example.com/apple.jpg',
+      source: 'pixabay',
+      hosted: false,
+      authorName: 'Author',
+      authorUrl: null,
+      pageUrl: 'https://example.com/page',
+      providerName: 'Pixabay',
+      providerUrl: 'https://pixabay.com',
+      license: null,
+    };
+    useStore.setState({
+      profile: { id: 1, username: 'u', features: { multipleDictionaries: false, cardImages: true } },
+      showDictionaryImages: true,
+      dictionary: [{ id: 10, text: 'apple', definitions: [{ id: 201, text: 'a round fruit', translation: null, images: [image] }] }],
+    });
+    const user = userEvent.setup();
+    render(<WordList loading={false} />);
+    await user.click(screen.getByTestId('word-card-summary'));
+    expect(screen.getByRole('button', { name: 'a round fruit' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Show pictures' }));
+    expect(screen.queryByRole('button', { name: 'a round fruit' })).not.toBeInTheDocument();
+    expect(useStore.getState().showDictionaryImages).toBe(false);
+  });
+
+  it('has no picture switch for users without card images', () => {
+    useStore.setState({
+      profile: { id: 1, username: 'u', features: { multipleDictionaries: false, cardImages: false } },
+    });
+    render(<WordList loading={false} />);
+    expect(screen.queryByRole('checkbox', { name: 'Show pictures' })).not.toBeInTheDocument();
+  });
 });

@@ -52,6 +52,9 @@ export default function WordList({ loading }: { loading: boolean }) {
   const addDictionaryDefinition = useStore((state) => state.addDictionaryDefinition);
   const removeDictionaryDefinition = useStore((state) => state.removeDictionaryDefinition);
   const removeDefinitionImage = useStore((state) => state.removeDefinitionImage);
+  const cardImages = useStore((state) => Boolean(state.profile?.features?.cardImages));
+  const showImages = useStore((state) => state.showDictionaryImages);
+  const setShowImages = useStore((state) => state.setShowDictionaryImages);
 
   const filteredDictionary = searchQuery
     ? dictionary.filter((w) => w.text.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -206,6 +209,14 @@ export default function WordList({ loading }: { loading: boolean }) {
               />
             </Stack>
             <Stack direction="row" gap="sm" align="center" justify="between">
+              {cardImages && (
+                <AppCheckbox
+                  label={t('common.showImages')}
+                  checked={showImages}
+                  onChange={setShowImages}
+                  data-testid="show-dictionary-images"
+                />
+              )}
               <AppCheckbox
                 label={t('dictionary.selectAll')}
                 checked={isAllFilteredSelected}
@@ -338,7 +349,7 @@ export default function WordList({ loading }: { loading: boolean }) {
                         </Stack>
                       )}
 
-                      {def.images && def.images.length > 0 && (
+                      {showImages && def.images && def.images.length > 0 && (
                         <Stack gap="xs">
                           <Stack direction="row" gap="sm" wrap>
                             {def.images.map((img) => (

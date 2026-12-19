@@ -2,6 +2,7 @@ const fr = {
   // Common
   'common.save': 'Enregistrer',
   'common.cancel': 'Annuler',
+  'common.showImages': 'Afficher les images',
   'common.delete': 'Supprimer',
   'common.edit': 'Modifier',
   'common.back': 'Retour',
@@ -211,6 +212,9 @@ const fr = {
   'presets.typeHelper': 'Type actuellement supporté : word-definition',
   'presets.bodyLabel': 'Corps du préréglage (JSON)',
   'presets.bodyHelperText': 'Tableau d\'objets avec "word" et "definitions" (les traductions sont chargées automatiquement).',
+  'presets.noImagesInBody': 'Aucune définition de cet ensemble n\'a d\'images.',
+  'presets.imagesBodyInvalid': 'Corrigez le JSON ci-dessus pour voir les images.',
+  'presets.removeImage': 'Retirer cette image de l\'ensemble',
   'presets.saveChangesBtn': 'Enregistrer les modifications',
   'presets.createPresetSubmitBtn': 'Créer le préréglage',
   'presets.confirmDeleteTitle': 'Confirmer la suppression',

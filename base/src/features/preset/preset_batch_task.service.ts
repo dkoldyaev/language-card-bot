@@ -27,6 +27,7 @@ import {
   resolvePresetServices,
   resolveTargetTranslationLanguages,
 } from './preset_generator.service';
+import { presetImagesLlm } from './preset_images.service';
 
 /** Normalized immutable options saved in PresetGenerationTask.options. */
 export interface PersistedBatchTaskOptions {
@@ -42,6 +43,8 @@ export interface PersistedBatchTaskOptions {
   callerExcludedWords: string[];
   services?: PresetGenerationOverrides;
   definitions: DefinitionsCount;
+  /** Find pictures for the new definitions when the preset is saved. */
+  images: boolean;
 }
 
 /** Mutable progress saved in PresetGenerationTask.state across chained BullMQ jobs. */
@@ -152,6 +155,7 @@ export async function createAndEnqueuePresetBatchTask(
     callerExcludedWords,
     services: input.services,
     definitions,
+    images: input.images,
   };
 
   const initialState: PersistedBatchTaskState = {
@@ -265,6 +269,8 @@ export async function processSubmitPresetBatch(
       theme: options.theme,
       title: options.title,
       description: options.description,
+      // Asked right away like the Translator here, so no worker job waits hours on a batch
+      images: options.images ? presetImagesLlm({ batch: false, flex: false }) : null,
       log: (msg) => log(`[Task #${task.id}] ${msg}`),
     });
 

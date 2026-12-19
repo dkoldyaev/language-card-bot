@@ -2,6 +2,7 @@ const en = {
   // Common
   'common.save': 'Save',
   'common.cancel': 'Cancel',
+  'common.showImages': 'Show pictures',
   'common.delete': 'Delete',
   'common.edit': 'Edit',
   'common.back': 'Back',
@@ -237,6 +238,9 @@ const en = {
   'presets.typeHelper': 'Current supported type: word-definition',
   'presets.bodyLabel': 'Preset Body (JSON)',
   'presets.bodyHelperText': 'Array of objects with "word" and "definitions" (translations are fetched automatically).',
+  'presets.noImagesInBody': 'No definition in this body has pictures.',
+  'presets.imagesBodyInvalid': 'Fix the JSON above to see its pictures.',
+  'presets.removeImage': 'Remove this picture from the preset',
   'presets.saveChangesBtn': 'Save Changes',
   'presets.createPresetSubmitBtn': 'Create Preset',
   'presets.confirmDeleteTitle': 'Confirm Deletion',

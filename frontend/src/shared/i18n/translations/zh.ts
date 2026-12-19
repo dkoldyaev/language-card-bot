@@ -2,6 +2,7 @@ const zh = {
   // Common
   'common.save': '保存',
   'common.cancel': '取消',
+  'common.showImages': '显示图片',
   'common.delete': '删除',
   'common.edit': '编辑',
   'common.back': '返回',
@@ -211,6 +212,9 @@ const zh = {
   'presets.typeHelper': '当前支持的类型: word-definition',
   'presets.bodyLabel': '预设内容 (JSON)',
   'presets.bodyHelperText': '包含 "word" 和 "definitions" 的对象数组（翻译将自动获取）。',
+  'presets.noImagesInBody': '此词集中没有带图片的释义。',
+  'presets.imagesBodyInvalid': '请修正上方的 JSON 以查看图片。',
+  'presets.removeImage': '从词集中移除此图片',
   'presets.saveChangesBtn': '保存更改',
   'presets.createPresetSubmitBtn': '创建预设',
   'presets.confirmDeleteTitle': '确认删除',

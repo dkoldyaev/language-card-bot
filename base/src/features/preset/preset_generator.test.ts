@@ -450,6 +450,7 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       const result = await generatePreset({
+        images: false,
         language: 'en',
                 levels: ['A1'],
         wordsCount: 2,
@@ -569,6 +570,7 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       const result = await generatePreset({
+        images: false,
         language: 'en',
         levels: ['A1'],
         wordsCount: 1,
@@ -695,6 +697,7 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       const result = await generatePreset({
+        images: false,
         language: 'en',
         presetId: 5,
         wordsCount: 2,
@@ -759,6 +762,7 @@ describe('Preset Generator Service', () => {
 
       await expect(
         generatePreset({
+          images: false,
           language: 'en',
           presetId: 999,
         })
@@ -815,6 +819,7 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       const result = await generatePreset({
+        images: false,
         language: 'en',
                 levels: ['B2'],
         theme: 'food',
@@ -915,6 +920,7 @@ describe('Preset Generator Service', () => {
       } as unknown);
 
       const result = await generatePreset({
+        images: false,
         language: 'en',
         levels: ['A1'],
         wordsCount: 1,
@@ -992,6 +998,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         levels: ['A1'],
         wordsCount: 1,
@@ -1070,6 +1077,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         levels: ['A1'],
         wordsCount: 1,
@@ -1180,6 +1188,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         wordsCount: 1,
         translationLanguages: ['ru'],
@@ -1237,6 +1246,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         levels: ['A1'],
         wordsCount: 2,
@@ -1313,6 +1323,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         presetId: 7,
         wordsCount: 1,
@@ -1371,6 +1382,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         wordsCount: 8,
         translationLanguages: ['ru'],
@@ -1420,6 +1432,7 @@ describe('Preset Generator Service', () => {
       } as Preset);
 
       await generatePreset({
+        images: false,
         language: 'en',
         wordsCount: 1,
         translationLanguages: ['ru'],
@@ -1529,6 +1542,7 @@ describe('Preset Generator Service', () => {
       prismaMock.preset.create.mockResolvedValue(presetRow);
 
       await generatePreset({
+        images: false,
         language: 'en',
         wordsCount: 20,
         translationLanguages: ['ru'],

@@ -510,5 +510,143 @@ describe('Preset Feature API', () => {
         })
       );
     });
+
+    it('gives the new definitions the pictures the preset found, with no search of their own', async () => {
+      const emitSpy = vi.spyOn(appEvents, 'emit');
+      prismaMock.dictionary.findFirst.mockResolvedValue({ id: 10, userId: regularUserId, targetLanguage: 'es', baseLanguage: 'en' } as Dictionary);
+      prismaMock.dictionary.findUnique.mockResolvedValue({ baseLanguage: 'en' } as Dictionary);
+      prismaMock.preset.findUnique.mockResolvedValue({
+        id: 1,
+        title: 'Spanish Basics',
+        forLanguage: 'es',
+        type: 'word-definition',
+        body: [
+          {
+            word: 'perro',
+            definitions: [
+              { text: 'a dog', translations: {}, tags: [], levels: [], images: [5, 6] },
+              { text: 'a lazy person', translations: {}, tags: [], levels: [], images: [] },
+              { text: 'never searched', translations: {}, tags: [], levels: [] },
+            ],
+          },
+        ],
+      } as unknown as Preset);
+      prismaMock.userState.findUnique.mockResolvedValue({ userId: regularUserId, activeDictionaryId: 10 } as UserState);
+      prismaMock.dictionary.findMany.mockResolvedValue([]);
+      prismaMock.word.findMany.mockResolvedValue([]);
+      prismaMock.word.createManyAndReturn.mockResolvedValue([{ id: 101, text: 'perro' }] as unknown as Word[]);
+      prismaMock.definition.createManyAndReturn.mockResolvedValue([
+        { id: 201, wordId: 101, text: 'a dog' },
+        { id: 202, wordId: 101, text: 'a lazy person' },
+        { id: 203, wordId: 101, text: 'never searched' },
+      ] as unknown as Definition[]);
+      // Picture 6 was deleted since the preset was made
+      prismaMock.image.findMany.mockResolvedValue([
+        {
+          id: 5,
+          url: 'https://example.com/dog.jpg',
+          source: 'pixabay',
+          text: 'dog',
+          hosted: false,
+          authorName: 'Author',
+          authorUrl: null,
+          pageUrl: 'https://example.com/dog',
+          providerName: 'Pixabay',
+          providerUrl: 'https://pixabay.com',
+          license: null,
+          createdAt: new Date(),
+        },
+      ]);
+      prismaMock.userFeatureFlag.findMany.mockResolvedValue([{ feature: 'CARD_IMAGES', enabled: true }] as never);
+
+      const res = await request(app)
+        .post('/api/v1/preset/apply_preset')
+        .set('Authorization', `Bearer ${regularToken}`)
+        .send({ dictionaryId: 10, presetId: 1 });
+
+      expect(res.status).toBe(200);
+      expect(prismaMock.definition.update).toHaveBeenCalledTimes(1);
+      expect(prismaMock.definition.update).toHaveBeenCalledWith({ where: { id: 201 }, data: { images: { connect: [{ id: 5 }] } } });
+      const added = emitSpy.mock.calls.filter(([event]) => event === Events.DEFINITION_ADDED).map(([, payload]) => payload);
+      expect(added).toEqual([
+        expect.objectContaining({ definitionId: 201, imagesSearched: true }),
+        expect.objectContaining({ definitionId: 202, imagesSearched: true }),
+        expect.objectContaining({ definitionId: 203, imagesSearched: false }),
+      ]);
+      expect(emitSpy).toHaveBeenCalledWith(Events.IMAGE_ADDED, {
+        username: 'regular_user',
+        wordId: 101,
+        definitions: [{ id: 201, images: [expect.objectContaining({ id: 5, authorName: 'Author' })] }],
+      });
+    });
+  });
+
+  describe('Preset pictures (Admin Only)', () => {
+    const imageRow = (id: number) => ({
+      id,
+      url: `https://example.com/${id}.jpg`,
+      source: 'pixabay',
+      text: 'dog',
+      hosted: false,
+      authorName: 'Author',
+      authorUrl: null,
+      pageUrl: `https://example.com/${id}`,
+      providerName: 'Pixabay',
+      providerUrl: 'https://pixabay.com',
+      license: null,
+      createdAt: new Date(),
+    });
+    const bodyWithImages = (images: number[]) => [
+      { word: 'perro', definitions: [{ text: 'a dog', translations: {}, tags: [], levels: [], images }] },
+    ];
+
+    beforeEach(() => {
+      prismaMock.user.findUnique.mockResolvedValue({ id: adminUserId, isAdmin: true } as User);
+    });
+
+    it('lists the pictures a body names', async () => {
+      prismaMock.image.findMany.mockResolvedValue([imageRow(5)]);
+
+      const res = await request(app).get('/api/v1/preset/images?ids=5,6').set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.images).toEqual([expect.objectContaining({ id: 5, providerName: 'Pixabay' })]);
+      expect(prismaMock.image.findMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: { in: [5, 6] } }) });
+    });
+
+    it('refuses a body naming a picture that does not exist', async () => {
+      prismaMock.image.findMany.mockResolvedValue([imageRow(5)]);
+
+      const res = await request(app)
+        .post('/api/v1/preset')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ title: 'Dogs', for_language: 'es', type: 'word-definition', body: bodyWithImages([5, 6]) });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Unknown picture id(s) in the preset body: 6');
+      expect(prismaMock.preset.create).not.toHaveBeenCalled();
+    });
+
+    it('saves a body whose pictures all exist', async () => {
+      prismaMock.image.findMany.mockResolvedValue([imageRow(5)]);
+      prismaMock.preset.findUnique.mockResolvedValue({ id: 3, forLanguage: 'es', body: [] } as unknown as Preset);
+      prismaMock.preset.update.mockResolvedValue({
+        id: 3,
+        title: 'Dogs',
+        forLanguage: 'es',
+        type: 'word-definition',
+        body: bodyWithImages([5]),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as unknown as Preset);
+
+      const res = await request(app)
+        .put('/api/v1/preset/3')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ body: bodyWithImages([5]) });
+
+      expect(res.status).toBe(200);
+      expect(res.body.preset.body[0].definitions[0].images).toEqual([5]);
+    });
   });
 });

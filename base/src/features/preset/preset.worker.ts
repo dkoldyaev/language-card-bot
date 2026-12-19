@@ -104,6 +104,7 @@ export const presetWorker = new Worker<PresetQueueJobData>(
       definitions: data.definitions,
       flex: data.flex,
       batch: data.batch === true,
+      images: data.images,
       onProgress: log,
     });
 

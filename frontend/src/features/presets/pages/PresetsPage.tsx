@@ -10,6 +10,7 @@ import { SUPPORTED_LOCALES } from '../../../shared/i18n/types';
 import {
   AppButton,
   AppCard,
+  AppCheckbox,
   AppDialog,
   AppIconButton,
   AppSelect,
@@ -25,6 +26,7 @@ import {
 } from '../../../shared/ui';
 import useStore, { type DictionaryItem, } from '../../../store/useStore';
 import AddPresetToDictionaryDialog from '../components/AddPresetToDictionaryDialog';
+import PresetBodyImages from '../components/PresetBodyImages';
 import PresetCard from '../components/PresetCard';
 import type { PresetItem, WordDefinitionPresetItem } from '../types';
 
@@ -61,6 +63,8 @@ export default function PresetsPage() {
   const [formBody, setFormBody] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Pictures of the edited body, shown on request: loading them for a big preset takes a while
+  const [showBodyImages, setShowBodyImages] = useState(false);
 
   // Delete modal state
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -430,6 +434,13 @@ export default function PresetsPage() {
             monospace
             helperText={t('presets.bodyHelperText')}
           />
+          <AppCheckbox
+            label={t('common.showImages')}
+            checked={showBodyImages}
+            onChange={setShowBodyImages}
+            data-testid="show-preset-images"
+          />
+          {showBodyImages && <PresetBodyImages body={formBody} onChange={setFormBody} />}
         </Stack>
       </AppDialog>
 

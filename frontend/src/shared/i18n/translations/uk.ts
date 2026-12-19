@@ -2,6 +2,7 @@ const uk = {
   // Common
   'common.save': 'Зберегти',
   'common.cancel': 'Скасувати',
+  'common.showImages': 'Показувати картинки',
   'common.delete': 'Видалити',
   'common.edit': 'Редагувати',
   'common.back': 'Назад',
@@ -237,6 +238,9 @@ const uk = {
   'presets.typeHelper': 'Поточний підтримуваний тип: word-definition',
   'presets.bodyLabel': 'Вміст пресету (JSON)',
   'presets.bodyHelperText': 'Масив обʼєктів із полями "word" та "definitions" (переклади завантажуються автоматично).',
+  'presets.noImagesInBody': 'Жодне визначення в цьому наборі не має картинок.',
+  'presets.imagesBodyInvalid': 'Виправте JSON вище, щоб побачити картинки.',
+  'presets.removeImage': 'Прибрати цю картинку з набору',
   'presets.saveChangesBtn': 'Зберегти зміни',
   'presets.createPresetSubmitBtn': 'Створити пресет',
   'presets.confirmDeleteTitle': 'Підтвердження видалення',

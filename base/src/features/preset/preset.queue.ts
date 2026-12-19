@@ -30,6 +30,7 @@ export interface GeneratePresetJobData {
   definitions?: GeneratePresetOptions['definitions'];
   flex?: GeneratePresetOptions['flex'];
   batch?: GeneratePresetOptions['batch'];
+  images: GeneratePresetOptions['images'];
 }
 
 export interface PresetBatchTaskJobData {

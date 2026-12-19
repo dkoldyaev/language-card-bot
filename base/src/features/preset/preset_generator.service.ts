@@ -13,6 +13,7 @@ import {
 import { translateTexts } from '../../core/translator_client';
 import { prisma } from '../../prisma';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
+import type { PassModel } from '../image/image_query.service';
 import { formatPreset, invalidatePresetsCache } from './preset.service';
 import {
   type DefinitionsCount,
@@ -27,6 +28,7 @@ import {
   type PresetWordItem,
   WordDefinitionPresetBodySchema,
 } from './preset.type';
+import { findPresetImages, presetImagesLlm } from './preset_images.service';
 
 export type DefinerService = PresetGenerationServices['definer'];
 export type TranslatorService = PresetGenerationServices['translator'];
@@ -55,6 +57,8 @@ export interface GeneratePresetOptions {
    * Translator in their batch mode.
    */
   batch?: boolean;
+  /** Find pictures for the new definitions and keep their ids in the preset (see PresetDefinitionSchema). */
+  images: boolean;
   onProgress?: (message: string) => void;
 }
 
@@ -670,6 +674,8 @@ export async function finalizePreset(options: {
   theme: string | undefined;
   title: string | undefined;
   description: string | undefined;
+  /** The LLM the picture passes run on; null to save the preset without pictures. */
+  images: PassModel | null;
   log: (message: string) => void;
 }): Promise<PresetDto> {
   const {
@@ -683,11 +689,16 @@ export async function finalizePreset(options: {
     theme,
     title: customTitle,
     description: customDescription,
+    images,
     log,
   } = options;
 
   if (collectedItems.length === 0) {
     throw new EmptyPresetError(language, presetId);
+  }
+
+  if (images) {
+    await findPresetImages({ items: collectedItems, language, llm: images, log });
   }
 
   if (presetId) {
@@ -1026,6 +1037,7 @@ export async function generatePreset(options: GeneratePresetOptions): Promise<Pr
     theme,
     title: options.title,
     description: options.description,
+    images: options.images ? presetImagesLlm({ batch, flex }) : null,
     log,
   });
 }

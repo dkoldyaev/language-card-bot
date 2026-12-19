@@ -7,12 +7,16 @@ import { type LanguageCode, SUPPORTED_LANGUAGES } from '../../types/language';
 /**
  * One definition of a preset word: translations keyed by lowercase language code, and the
  * usage tags (lowercase) and CEFR levels (uppercase) the presets page filters by; [] when unknown.
+ * `images` holds the ids of the Image rows found for it when the preset was made; [] when the
+ * search found no fitting photo. Without `images` the pictures were never searched for, so each
+ * learner who adds the definition gets a search of their own.
  */
 export const PresetDefinitionSchema = z.strictObject({
   text: z.string().min(1),
   translations: z.record(z.string(), z.string().min(1)),
   tags: z.array(z.string().min(1)),
   levels: z.array(z.string().min(1)),
+  images: z.array(z.int().positive()).optional(),
 });
 export type PresetDefItem = z.infer<typeof PresetDefinitionSchema>;
 

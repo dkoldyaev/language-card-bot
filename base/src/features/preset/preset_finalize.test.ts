@@ -18,6 +18,7 @@ const baseOptions = {
   theme: 'food',
   title: undefined,
   description: undefined,
+  images: null,
   log: () => {},
 };
 

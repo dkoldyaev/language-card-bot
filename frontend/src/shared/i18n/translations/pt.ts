@@ -2,6 +2,7 @@ const pt = {
   // Common
   'common.save': 'Salvar',
   'common.cancel': 'Cancelar',
+  'common.showImages': 'Mostrar imagens',
   'common.delete': 'Excluir',
   'common.edit': 'Editar',
   'common.back': 'Voltar',
@@ -211,6 +212,9 @@ const pt = {
   'presets.typeHelper': 'Tipo atualmente suportado: word-definition',
   'presets.bodyLabel': 'Conteúdo do modelo (JSON)',
   'presets.bodyHelperText': 'Array de objetos com "word" e "definitions" (as traduções são carregadas automaticamente).',
+  'presets.noImagesInBody': 'Nenhuma definição deste conjunto tem imagens.',
+  'presets.imagesBodyInvalid': 'Corrija o JSON acima para ver as imagens.',
+  'presets.removeImage': 'Remover esta imagem do conjunto',
   'presets.saveChangesBtn': 'Salvar alterações',
   'presets.createPresetSubmitBtn': 'Criar modelo',
   'presets.confirmDeleteTitle': 'Confirmar exclusão',
